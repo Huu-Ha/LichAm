@@ -1,9 +1,12 @@
-// Sự kiện riêng của người dùng (ngày giỗ, sinh nhật...) lặp lại hằng năm theo âm hoặc dương lịch.
+// Sự kiện riêng của người dùng theo âm hoặc dương lịch: lặp lại hằng năm (ngày giỗ, sinh nhật...) hoặc chỉ một lần.
 // Lưu ở %APPDATA%\VN_LichAm\su_kien.txt, mỗi dòng: AM|ngày|tháng|nhắc trước|tên  (hoặc DUONG|...)
+// Sự kiện một lần có thêm năm ở đầu: NAM2027|AM|ngày|tháng|nhắc trước|tên. Bản 1.6 trở về trước bỏ qua dòng này.
+// Bật đồng bộ OneDrive thì file chính nằm trong OneDrive, file ở %APPDATA% là bản dự phòng.
 using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace LichAm
 {
@@ -11,15 +14,50 @@ namespace LichAm
     {
         public bool IsLunar = true;
         public int Day = 1, Month = 1, Remind = 3;
+        public int Year;   // 0: lặp hằng năm; khác 0: chỉ một lần vào năm này (sự kiện âm lịch thì là năm âm)
         public string Name = "";
+        public static readonly DateTime Never = DateTime.MaxValue.Date;
 
         public string DateText
         {
-            get { return Day + "/" + Month + (IsLunar ? " âm lịch" : " dương lịch"); }
+            get { return Day + "/" + Month + (Year > 0 ? "/" + Year : "") + (IsLunar ? " âm lịch" : " dương lịch"); }
+        }
+
+        public string ToLine()
+        {
+            return (Year > 0 ? "NAM" + Year + "|" : "") + (IsLunar ? "AM" : "DUONG") + "|" + Day + "|" + Month + "|" + Remind + "|" + Name.Replace("\r", " ").Replace("\n", " ");
+        }
+
+        /// Đọc một dòng trong file, sai định dạng thì trả về null.
+        public static UserEvent FromLine(string line)
+        {
+            UserEvent e = new UserEvent();
+            Match m = Regex.Match(line, @"^\s*NAM(\d{4})\|");
+            if (m.Success) { e.Year = int.Parse(m.Groups[1].Value); line = line.Substring(m.Length); }
+            string[] p = line.Split(new char[] { '|' }, 5);
+            if (p.Length < 5) return null;
+            e.IsLunar = p[0].Trim().ToUpperInvariant() != "DUONG";
+            if (!int.TryParse(p[1], out e.Day) || !int.TryParse(p[2], out e.Month) || !int.TryParse(p[3], out e.Remind)) return null;
+            if (e.Month < 1 || e.Month > 12 || e.Day < 1 || e.Day > (e.IsLunar ? 30 : 31)) return null;
+            e.Name = p[4].Trim();
+            return e;
+        }
+
+        /// Đọc ngày gõ tay: 15/8, 15-8, 15.8, 15 8, có thể thêm năm 2027 hoặc 27. Không ghi năm thì y = 0.
+        public static bool ParseDate(string s, out int d, out int m, out int y)
+        {
+            d = m = y = 0;
+            Match k = Regex.Match(s, @"^\s*(\d{1,2})\s*[/\-. ]\s*(\d{1,2})(?:\s*[/\-. ]\s*(\d{4}|\d{2}))?\s*$");
+            if (!k.Success) return false;
+            d = int.Parse(k.Groups[1].Value);
+            m = int.Parse(k.Groups[2].Value);
+            if (k.Groups[3].Success) { y = int.Parse(k.Groups[3].Value); if (y < 100) y += 2000; }
+            return d >= 1 && d <= 31 && m >= 1 && m <= 12 && (y == 0 || (y >= 1900 && y <= 2199));
         }
 
         public bool OccursOn(DateTime d, LunarDate l)
         {
+            if (Year > 0 && Year != (IsLunar ? l.Year : d.Year)) return false;
             if (IsLunar)
             {
                 if (l.Leap || l.Month != Month) return false;   // giỗ rơi vào tháng nhuận thì làm ở tháng thường
@@ -32,10 +70,16 @@ namespace LichAm
             return Month == 2 && Day == 29 && d.Day == 28 && !DateTime.IsLeapYear(d.Year);
         }
 
-        // Ngày dương gần nhất (kể cả hôm nay) mà sự kiện diễn ra.
+        // Ngày dương gần nhất (kể cả hôm nay) mà sự kiện diễn ra. Sự kiện một lần đã qua thì trả về Never.
         public DateTime Next(DateTime from)
         {
             from = from.Date;
+            if (Year > 0)
+            {
+                DateTime once = IsLunar ? Lunar.ToSolar(Math.Min(Day, Lunar.MonthLength(Month, Year, false)), Month, Year, false)
+                                        : new DateTime(Year, Month, Math.Min(Day, DateTime.DaysInMonth(Year, Month)));
+                return once >= from ? once : Never;
+            }
             if (IsLunar)
             {
                 int ly = Lunar.FromSolar(from).Year;
@@ -60,47 +104,134 @@ namespace LichAm
     public static class EventStore
     {
         static List<UserEvent> items;
+        static DateTime stamp;          // giờ ghi của file lúc đọc hoặc ghi gần nhất
+        static string syncDir;          // thư mục trong OneDrive, null: không đồng bộ
         public static event EventHandler Changed;
+        const string FileName = "su_kien.txt";
 
-        public static string FilePath
+        public static string LocalPath
         {
-            get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), @"VN_LichAm\su_kien.txt"); }
+            get { return Path.Combine(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "VN_LichAm"), FileName); }
         }
+
+        public static string FilePath { get { return syncDir != null ? Path.Combine(syncDir, FileName) : LocalPath; } }
 
         public static List<UserEvent> All
         {
             get { if (items == null) Load(); return items; }
         }
 
+        static List<UserEvent> Read(string path)
+        {
+            List<UserEvent> r = new List<UserEvent>();
+            foreach (string line in File.ReadAllLines(path, Encoding.UTF8))
+            {
+                UserEvent e = UserEvent.FromLine(line);
+                if (e != null) r.Add(e);
+            }
+            return r;
+        }
+
+        // Thêm vào a các sự kiện của b mà a chưa có.
+        static bool Merge(List<UserEvent> a, List<UserEvent> b)
+        {
+            bool added = false;
+            foreach (UserEvent e in b)
+                if (!a.Exists(delegate(UserEvent x) { return x.ToLine() == e.ToLine(); })) { a.Add(e); added = true; }
+            return added;
+        }
+
         public static void Load()
         {
             items = new List<UserEvent>();
+            foreach (string f in new[] { FilePath, LocalPath })   // file trong OneDrive chưa đọc được thì tạm dùng bản dự phòng
+            {
+                try
+                {
+                    if (!File.Exists(f)) continue;
+                    DateTime t = File.GetLastWriteTimeUtc(f);
+                    items = Read(f);
+                    if (f == FilePath) stamp = t;
+                    return;
+                }
+                catch { }
+            }
+        }
+
+        /// Bật đồng bộ (dir là thư mục trong OneDrive) hoặc tắt (null). merge: gộp danh sách đang có của máy này vào danh sách chung.
+        public static void SetSync(string dir, bool merge)
+        {
+            List<UserEvent> old = merge ? new List<UserEvent>(All) : null;
+            if (dir != null) Directory.CreateDirectory(dir);
+            syncDir = dir;
+            stamp = DateTime.MinValue;
+            if (dir != null && merge)
+            {
+                // Đọc file chung bị lỗi thì báo lỗi luôn, không ghi đè lên danh sách của máy kia
+                try { items = File.Exists(FilePath) ? Read(FilePath) : new List<UserEvent>(); }
+                catch { syncDir = null; items = old; throw; }
+                Merge(items, old);
+                Save();
+            }
+            else if (dir != null) Load();
+            else if (merge) Save();
+        }
+
+        /// Máy khác vừa sửa danh sách qua OneDrive thì đọc lại. Gọi định kỳ và trước mỗi lần sửa.
+        public static void Refresh()
+        {
+            if (syncDir == null || items == null) return;
+            bool changed = false, conflict = false;
             try
             {
-                if (!File.Exists(FilePath)) return;
-                foreach (string line in File.ReadAllLines(FilePath, Encoding.UTF8))
+                if (File.Exists(FilePath) && File.GetLastWriteTimeUtc(FilePath) != stamp)
                 {
-                    string[] p = line.Split(new char[] { '|' }, 5);
-                    if (p.Length < 5) continue;
-                    UserEvent e = new UserEvent();
-                    e.IsLunar = p[0].Trim().ToUpperInvariant() != "DUONG";
-                    if (!int.TryParse(p[1], out e.Day) || !int.TryParse(p[2], out e.Month) || !int.TryParse(p[3], out e.Remind)) continue;
-                    if (e.Month < 1 || e.Month > 12 || e.Day < 1 || e.Day > (e.IsLunar ? 30 : 31)) continue;
-                    e.Name = p[4].Trim();
-                    items.Add(e);
+                    DateTime t = File.GetLastWriteTimeUtc(FilePath);
+                    items = Read(FilePath);
+                    stamp = t;
+                    changed = true;
+                    try { File.Copy(FilePath, LocalPath, true); } catch { }
+                }
+                // Hai máy cùng sửa một lúc: OneDrive để riêng một file "su_kien-TÊNMÁY.txt". Gộp vào rồi bỏ file đó.
+                foreach (string f in Directory.GetFiles(syncDir, "su_kien-*.txt"))
+                {
+                    Merge(items, Read(f));
+                    Write();
+                    File.Delete(f);
+                    conflict = true;
                 }
             }
             catch { }
+            if ((changed || conflict) && Changed != null) Changed(null, EventArgs.Empty);
         }
 
-        public static void Save()
+        static void Write()
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(FilePath));
             List<string> lines = new List<string>();
-            foreach (UserEvent e in All)
-                lines.Add((e.IsLunar ? "AM" : "DUONG") + "|" + e.Day + "|" + e.Month + "|" + e.Remind + "|" + e.Name.Replace("\r", " ").Replace("\n", " "));
+            foreach (UserEvent e in items) lines.Add(e.ToLine());
+            Directory.CreateDirectory(Path.GetDirectoryName(LocalPath));
+            File.WriteAllLines(LocalPath, lines.ToArray(), new UTF8Encoding(true));
+            if (syncDir == null) return;
             File.WriteAllLines(FilePath, lines.ToArray(), new UTF8Encoding(true));
+            stamp = File.GetLastWriteTimeUtc(FilePath);
+        }
+
+        static void Save()
+        {
+            Write();
             if (Changed != null) Changed(null, EventArgs.Empty);
+        }
+
+        /// Thay old bằng moi. old null: thêm mới; moi null: xoá.
+        public static void Replace(UserEvent old, UserEvent moi)
+        {
+            if (items == null) Load();
+            Refresh();
+            List<UserEvent> list = items;
+            int i = old == null ? -1 : list.FindIndex(delegate(UserEvent x) { return x.ToLine() == old.ToLine(); });
+            if (i >= 0) { if (moi != null) list[i] = moi; else list.RemoveAt(i); }
+            else if (moi != null) list.Add(moi);
+            Save();
         }
 
         public static List<UserEvent> On(DateTime d, LunarDate l)
@@ -125,7 +256,7 @@ namespace LichAm
             foreach (UserEvent e in events)
             {
                 k++;
-                bool yearly = !e.IsLunar && !(e.Month == 2 && e.Day == 29);
+                bool yearly = e.Year == 0 && !e.IsLunar && !(e.Month == 2 && e.Day == 29);
                 DateTime start = from.Date;
                 DateTime end = from.Date.AddYears(years);
                 while (true)

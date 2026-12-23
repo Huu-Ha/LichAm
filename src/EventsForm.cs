@@ -72,59 +72,96 @@ namespace LichAm
 
     public class EventEditDialog : Form
     {
-        readonly TextBox name;
+        readonly TextBox name, date;
         readonly RadioButton am, duong;
-        readonly NumericUpDown day, month, remind;
+        readonly CheckBox yearly;
+        readonly NumericUpDown remind;
         readonly Label preview;
         readonly Button ok;
         readonly Theme th;
+        readonly DateTime? picked;   // ngày bấm trên lịch: đổi âm/dương thì đổi luôn số ngày
+        string filled;               // chữ do chương trình điền vào ô ngày, khác đi là người dùng đã gõ
+        bool yearlyTouched, loading;
 
-        public EventEditDialog(UserEvent e, bool isNew)
+        /// e: sự kiện đang sửa, null là thêm mới. on: ngày đã chọn trên lịch, null thì để trống cho gõ.
+        public EventEditDialog(UserEvent e, DateTime? on)
         {
             th = Theme.Current();
-            Ui.Prepare(this, th, isNew ? "Thêm sự kiện" : "Sửa sự kiện", 420, 268);
+            picked = on;
+            Ui.Prepare(this, th, e == null ? "Thêm sự kiện" : "Sửa sự kiện", 420, 284);
             StartPosition = FormStartPosition.CenterScreen;
             TopMost = true;
+            loading = true;
 
-            Ui.Label(this, th, "Tên sự kiện", 16, 16);
-            name = new TextBox();
-            name.SetBounds(16, 38, 388, 26);
-            name.BackColor = th.Panel;
-            name.ForeColor = th.Text;
-            name.BorderStyle = BorderStyle.FixedSingle;
-            name.Text = e.Name;
-            Controls.Add(name);
-
-            am = new RadioButton(); am.Text = "Âm lịch"; am.AutoSize = true; am.Location = new Point(16, 78); am.ForeColor = th.Text;
-            duong = new RadioButton(); duong.Text = "Dương lịch"; duong.AutoSize = true; duong.Location = new Point(110, 78); duong.ForeColor = th.Text;
+            Ui.Label(this, th, "Tên sự kiện", 16, 14);
+            name = Box(16, 36, 388);
+            Ui.Label(this, th, "Ngày (gõ 15/8 hoặc 15/8/2027)", 16, 74);
+            date = Box(16, 96, 130);
+            am = new RadioButton(); am.Text = "Âm lịch"; am.AutoSize = true; am.Location = new Point(166, 98); am.ForeColor = th.Text;
+            duong = new RadioButton(); duong.Text = "Dương lịch"; duong.AutoSize = true; duong.Location = new Point(280, 98); duong.ForeColor = th.Text;
             Controls.Add(am); Controls.Add(duong);
-            am.Checked = e.IsLunar; duong.Checked = !e.IsLunar;
-
-            Ui.Label(this, th, "Ngày", 16, 115);
-            day = Ui.Num(this, th, 58, 112, 52, 1, 31);
-            Ui.Label(this, th, "Tháng", 122, 115);
-            month = Ui.Num(this, th, 170, 112, 52, 1, 12);
-            Ui.Label(this, th, "Nhắc trước", 236, 115);
-            remind = Ui.Num(this, th, 316, 112, 46, 0, 60);
-            Ui.Label(this, th, "ngày", 364, 115);
-            day.Value = e.Day; month.Value = e.Month; remind.Value = Math.Min(60, Math.Max(0, e.Remind));
+            yearly = new CheckBox(); yearly.Text = "Lặp lại hằng năm"; yearly.AutoSize = true; yearly.Location = new Point(16, 136); yearly.ForeColor = th.Text;
+            Controls.Add(yearly);
+            Ui.Label(this, th, "Nhắc trước", 228, 137);
+            remind = Ui.Num(this, th, 308, 134, 50, 0, 60);
+            Ui.Label(this, th, "ngày", 364, 137);
 
             preview = new Label();
             preview.AutoSize = false;
-            preview.SetBounds(16, 152, 368, 60);
+            preview.SetBounds(16, 172, 388, 60);
             preview.ForeColor = th.Accent;
             Controls.Add(preview);
 
-            ok = Ui.Button(this, th, "Lưu", 216, 222, 90);
-            Button cancel = Ui.Button(this, th, "Hủy", 314, 222, 90);
+            ok = Ui.Button(this, th, "Lưu", 216, 240, 90);
+            Button cancel = Ui.Button(this, th, "Hủy", 314, 240, 90);
             ok.DialogResult = DialogResult.OK;
             cancel.DialogResult = DialogResult.Cancel;
             AcceptButton = ok;
             CancelButton = cancel;
 
+            UserEvent v = e ?? new UserEvent();
+            name.Text = v.Name;
+            am.Checked = v.IsLunar; duong.Checked = !v.IsLunar;
+            yearly.Checked = v.Year == 0;
+            yearlyTouched = e != null;
+            remind.Value = Math.Min(60, Math.Max(0, v.Remind));
+            if (e != null) date.Text = e.Day + "/" + e.Month + (e.Year > 0 ? "/" + e.Year : "");
+            else if (on.HasValue) FillPicked();
+
             EventHandler u = delegate { UpdatePreview(); };
-            am.CheckedChanged += u; day.ValueChanged += u; month.ValueChanged += u; remind.ValueChanged += u; name.TextChanged += u;
+            am.CheckedChanged += delegate { if (picked.HasValue && date.Text == filled) FillPicked(); UpdatePreview(); };
+            date.TextChanged += delegate { GuessYearly(); UpdatePreview(); };
+            yearly.Click += delegate { yearlyTouched = true; };
+            yearly.CheckedChanged += u; remind.ValueChanged += u; name.TextChanged += u;
+            loading = false;
             UpdatePreview();
+        }
+
+        TextBox Box(int x, int y, int w)
+        {
+            TextBox t = new TextBox();
+            t.SetBounds(x, y, w, 26);
+            t.BackColor = th.Panel;
+            t.ForeColor = th.Text;
+            t.BorderStyle = BorderStyle.FixedSingle;
+            Controls.Add(t);
+            return t;
+        }
+
+        void FillPicked()
+        {
+            DateTime d = picked.Value;
+            LunarDate l = Lunar.FromSolar(d);
+            filled = am.Checked ? l.Day + "/" + l.Month + "/" + l.Year : d.Day + "/" + d.Month + "/" + d.Year;
+            date.Text = filled;
+        }
+
+        // Gõ kèm năm nay trở đi thì thường là việc một lần (họp, hạn nộp). Người dùng đã tự bấm ô lặp thì không đổi nữa.
+        void GuessYearly()
+        {
+            int d, m, y;
+            if (loading || yearlyTouched || date.Text == filled || !UserEvent.ParseDate(date.Text, out d, out m, out y)) return;
+            yearly.Checked = y < DateTime.Today.Year;
         }
 
         protected override void OnHandleCreated(EventArgs e)
@@ -133,35 +170,44 @@ namespace LichAm
             Native.StyleWindow(Handle, th.Dark);
         }
 
-        public UserEvent Result()
+        /// Sự kiện theo các ô đang nhập, null nếu ngày chưa đúng (error ghi lý do, rỗng là chưa gõ).
+        public UserEvent Result(out string error)
         {
+            error = "";
+            int d, m, y;
+            if (date.Text.Trim().Length == 0) return null;
+            if (!UserEvent.ParseDate(date.Text, out d, out m, out y)) { error = "Ngày gõ theo dạng 15/8 hoặc 15/8/2027."; return null; }
             UserEvent e = new UserEvent();
             e.Name = name.Text.Trim();
             e.IsLunar = am.Checked;
-            e.Day = (int)day.Value;
-            e.Month = (int)month.Value;
+            e.Day = d; e.Month = m;
             e.Remind = (int)remind.Value;
+            if (e.IsLunar && d > 30) { error = "Tháng âm lịch không có ngày " + d + "."; return null; }
+            if (!e.IsLunar && d > DateTime.DaysInMonth(!yearly.Checked && y > 0 ? y : 2024, m)) { error = "Tháng " + m + " không có ngày " + d + "."; return null; }
+            if (yearly.Checked) return e;
+            if (y == 0)
+            {
+                DateTime n = e.Next(DateTime.Today);   // không ghi năm thì lấy lần tới
+                y = e.IsLunar ? Lunar.FromSolar(n).Year : n.Year;
+            }
+            e.Year = y;
+            if (e.Next(DateTime.Today) == UserEvent.Never) { error = "Ngày này đã qua. Muốn nhắc các năm sau thì đánh dấu \"Lặp lại hằng năm\"."; return null; }
             return e;
         }
 
         void UpdatePreview()
         {
-            day.Maximum = am.Checked ? 30 : 31;
-            UserEvent e = Result();
-            if (!e.IsLunar && e.Day > DateTime.DaysInMonth(2024, e.Month))
-            {
-                preview.Text = "Tháng " + e.Month + " không có ngày " + e.Day + ".";
-                preview.ForeColor = th.Sunday;
-                ok.Enabled = false;
-                return;
-            }
+            string err;
+            UserEvent e = Result(out err);
+            ok.Enabled = e != null && e.Name.Length > 0;
+            preview.ForeColor = e == null && err.Length > 0 ? th.Sunday : th.Accent;
+            if (e == null) { preview.Text = err; return; }
             DateTime n = e.Next(DateTime.Today);
-            string s = "Lần tới: " + Ui.ThuDai[(int)n.DayOfWeek] + ", " + n.ToString("dd/MM/yyyy") + " (" + Ui.KhoangCach((n - DateTime.Today).Days) + ")";
-            if (e.IsLunar && e.Day == 30) s += "\nTháng thiếu (29 ngày) thì nhắc vào ngày 29.";
-            if (e.Remind > 0) s += "\nThông báo từ " + e.Remind + " ngày trước.";
+            LunarDate l = Lunar.FromSolar(n);
+            string s = (e.Year > 0 ? "Một lần: " : "Lần tới: ") + Ui.ThuDai[(int)n.DayOfWeek] + ", " + n.ToString("dd/MM/yyyy") + " (" + Ui.KhoangCach((n - DateTime.Today).Days) + ")";
+            s += "\nÂm lịch: " + l.Day + "/" + l.Month + (l.Leap ? " nhuận" : "") + " năm " + Lunar.CanChiNam(l.Year);
+            if (e.IsLunar && e.Day == 30 && e.Year == 0) s += ". Tháng thiếu thì nhắc vào ngày 29.";
             preview.Text = s;
-            preview.ForeColor = th.Accent;
-            ok.Enabled = e.Name.Length > 0;
         }
     }
 
@@ -194,7 +240,7 @@ namespace LichAm
             list.KeyDown += delegate(object s, KeyEventArgs e) { if (e.KeyCode == Keys.Delete) DeleteSelected(); };
             Controls.Add(list);
 
-            Ui.Button(this, th, "Thêm...", 508, 16, 96).Click += delegate { Add(new DateTime?()); };
+            Ui.Button(this, th, "Thêm...", 508, 16, 96).Click += delegate { Add(null); };
             Ui.Button(this, th, "Sửa...", 508, 52, 96).Click += delegate { EditSelected(); };
             Ui.Button(this, th, "Xóa", 508, 88, 96).Click += delegate { DeleteSelected(); };
             Ui.Button(this, th, "Xuất ra lịch...", 508, 124, 96).Click += delegate { ExportIcs(); };
@@ -207,7 +253,7 @@ namespace LichAm
             note.SetBounds(508, 166, 100, 140);
             note.ForeColor = th.SubText;
             note.Font = new Font("Segoe UI", 8.5f);
-            note.Text = "Sự kiện lặp lại mỗi năm. Ngày giỗ nên chọn âm lịch.\n\nBấm chuột phải vào một ngày trên lịch để thêm nhanh.";
+            note.Text = "Ngày giỗ nên chọn âm lịch.\n\nThêm nhanh: bấm đúp vào một ngày trên lịch.";
             Controls.Add(note);
 
             EventStore.Changed += delegate { if (!IsDisposed) Reload(); };
@@ -245,7 +291,7 @@ namespace LichAm
                 ListViewItem it = new ListViewItem(e.Name);
                 it.SubItems.Add(e.DateText);
                 it.SubItems.Add(e.Remind > 0 ? e.Remind + " ngày" : "—");
-                it.SubItems.Add(n.ToString("dd/MM/yyyy"));
+                it.SubItems.Add(n == UserEvent.Never ? "đã qua" : n.ToString("dd/MM/yyyy"));
                 it.Tag = e;
                 list.Items.Add(it);
             }
@@ -257,40 +303,31 @@ namespace LichAm
             return list.SelectedItems.Count > 0 ? list.SelectedItems[0].Tag as UserEvent : null;
         }
 
-        // Thêm sự kiện; nếu có ngày thì điền sẵn ngày âm của ngày đó.
+        /// Thêm sự kiện; on là ngày đã chọn trên lịch, null thì gõ ngày.
         public static void Add(DateTime? on)
         {
-            UserEvent e = new UserEvent();
-            if (on.HasValue)
-            {
-                LunarDate l = Lunar.FromSolar(on.Value);
-                e.Day = l.Day; e.Month = l.Month;
-            }
-            using (EventEditDialog d = new EventEditDialog(e, true))
-            {
-                if (d.ShowDialog() != DialogResult.OK) return;
-                EventStore.All.Add(d.Result());
-                Save();
-            }
-        }
-
-        static void Save()
-        {
-            try { EventStore.Save(); }
-            catch (Exception ex) { MessageBox.Show("Không lưu được sự kiện: " + ex.Message, "Lịch âm", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+            using (EventEditDialog d = new EventEditDialog(null, on)) Ask(d, null, null);
         }
 
         void EditSelected()
         {
             UserEvent e = Selected();
             if (e == null) return;
-            using (EventEditDialog d = new EventEditDialog(e, false))
-            {
-                if (d.ShowDialog(this) != DialogResult.OK) return;
-                int i = EventStore.All.IndexOf(e);
-                if (i >= 0) EventStore.All[i] = d.Result();
-                Save();
-            }
+            using (EventEditDialog d = new EventEditDialog(e, null)) Ask(d, this, e);
+        }
+
+        static void Ask(EventEditDialog d, IWin32Window owner, UserEvent old)
+        {
+            if (d.ShowDialog(owner) != DialogResult.OK) return;
+            string err;
+            UserEvent moi = d.Result(out err);
+            if (moi != null) Store(old, moi);
+        }
+
+        static void Store(UserEvent old, UserEvent moi)
+        {
+            try { EventStore.Replace(old, moi); }
+            catch (Exception ex) { MessageBox.Show("Không lưu được sự kiện: " + ex.Message, "Lịch âm", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
         }
 
         // Xuất sự kiện ra file .ics để nhập vào Google Calendar, lịch điện thoại sẽ tự có theo.
@@ -330,8 +367,40 @@ namespace LichAm
             UserEvent e = Selected();
             if (e == null) return;
             if (MessageBox.Show(this, "Xóa sự kiện \"" + e.Name + "\"?", "Lịch âm", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
-            EventStore.All.Remove(e);
-            Save();
+            Store(e, null);
+        }
+    }
+
+    // Chọn nơi xem thời tiết.
+    public class PlaceDialog : Form
+    {
+        readonly ComboBox box;
+        readonly CheckBox hide;
+
+        public string Place { get { return hide.Checked ? Weather.Off : box.Text; } }
+
+        public PlaceDialog()
+        {
+            Theme th = Theme.Current();
+            Ui.Prepare(this, th, "Nơi xem thời tiết", 320, 150);
+            StartPosition = FormStartPosition.CenterScreen;
+            TopMost = true;
+            Ui.Label(this, th, "Chọn nơi gần nhất", 16, 14);
+            box = new ComboBox();
+            box.DropDownStyle = ComboBoxStyle.DropDownList;
+            box.MaxDropDownItems = 14;
+            box.SetBounds(16, 36, 288, 26);
+            box.Items.AddRange(Weather.Places);
+            box.SelectedIndex = Math.Max(0, Array.IndexOf(Weather.Places, Weather.Place));
+            Controls.Add(box);
+            hide = new CheckBox(); hide.Text = "Không hiện thời tiết"; hide.AutoSize = true; hide.Location = new Point(16, 74); hide.ForeColor = th.Text;
+            hide.Checked = Weather.Place == Weather.Off;
+            Controls.Add(hide);
+            Button ok = Ui.Button(this, th, "Lưu", 116, 106, 90), cancel = Ui.Button(this, th, "Hủy", 214, 106, 90);
+            ok.DialogResult = DialogResult.OK;
+            cancel.DialogResult = DialogResult.Cancel;
+            AcceptButton = ok;
+            CancelButton = cancel;
         }
     }
 }
