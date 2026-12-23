@@ -115,8 +115,26 @@ static class TestLunar
             System.IO.File.WriteAllText(System.IO.Path.Combine(dir, "su_kien-MAYNHA.txt"), "AM|7|8|3|Trùng giờ\r\n");
             EventStore.Refresh();
             Ok(EventStore.All.Count == 3 && System.IO.Directory.GetFiles(dir).Length == 1, "File xung đột của OneDrive được gộp lại");
+            // Máy kia vừa sửa mà file đang bị khoá, máy này sửa tiếp: không được ghi đè, mở khoá rồi thì gộp đủ hai bên
+            System.IO.File.WriteAllText(chung, "AM|9|9|3|Máy kia mới thêm\r\n");
+            System.IO.File.SetLastWriteTimeUtc(chung, DateTime.UtcNow.AddMinutes(2));
+            using (new System.IO.FileStream(chung, System.IO.FileMode.Open, System.IO.FileAccess.ReadWrite, System.IO.FileShare.None))
+                EventStore.Replace(null, UserEvent.FromLine("AM|8|8|3|Thêm lúc khoá"));
+            EventStore.Refresh();
+            string gop = System.IO.File.ReadAllText(chung);
+            Ok(gop.Contains("Máy kia mới thêm") && gop.Contains("Thêm lúc khoá"), "OneDrive đang khoá file thì không ghi đè, sau đó gộp đủ");
+            // Tắt chương trình khi chưa ghi được sang OneDrive, mở lại vẫn còn
+            System.IO.File.AppendAllText(EventStore.LocalPath, "AM|2|2|3|Chưa kịp ghi\r\n");
+            System.IO.File.SetLastWriteTimeUtc(EventStore.LocalPath, DateTime.UtcNow.AddMinutes(10));
+            EventStore.SetSync(dir, false);
+            EventStore.Refresh();
+            Ok(System.IO.File.ReadAllText(chung).Contains("Chưa kịp ghi"), "Phần chưa kịp ghi được gộp khi mở lại");
+            bool loi = false;
+            try { EventStore.SetSync(System.IO.Path.Combine(System.IO.Path.Combine(dir, "khong_co"), "VN_LichAm"), false); } catch { loi = true; }
+            Ok(loi && EventStore.Syncing, "Mất thư mục OneDrive thì báo lỗi, không tạo thư mục giả");
+            int truoc = EventStore.All.Count;
             EventStore.SetSync(null, true);
-            Ok(EventStore.All.Count == 3 && System.IO.File.ReadAllLines(EventStore.LocalPath).Length == 3, "Tắt đồng bộ vẫn giữ đủ sự kiện");
+            Ok(EventStore.All.Count == truoc && System.IO.File.ReadAllLines(EventStore.LocalPath).Length == truoc, "Tắt đồng bộ vẫn giữ đủ sự kiện");
         }
         finally
         {

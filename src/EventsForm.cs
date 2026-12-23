@@ -161,7 +161,7 @@ namespace LichAm
         {
             int d, m, y;
             if (loading || yearlyTouched || date.Text == filled || !UserEvent.ParseDate(date.Text, out d, out m, out y)) return;
-            yearly.Checked = y < DateTime.Today.Year;
+            yearly.Checked = y < (am.Checked ? Lunar.FromSolar(DateTime.Today).Year : DateTime.Today.Year);
         }
 
         protected override void OnHandleCreated(EventArgs e)
@@ -185,6 +185,12 @@ namespace LichAm
             if (e.IsLunar && d > 30) { error = "Tháng âm lịch không có ngày " + d + "."; return null; }
             if (!e.IsLunar && d > DateTime.DaysInMonth(!yearly.Checked && y > 0 ? y : 2024, m)) { error = "Tháng " + m + " không có ngày " + d + "."; return null; }
             if (yearly.Checked) return e;
+            // Ngày bấm trên lịch nằm trong tháng âm nhuận: việc một lần thì ghi theo ngày dương để không nhảy sang tháng thường
+            if (e.IsLunar && picked.HasValue && date.Text == filled && Lunar.FromSolar(picked.Value).Leap)
+            {
+                e.IsLunar = false;
+                e.Day = picked.Value.Day; e.Month = picked.Value.Month; y = picked.Value.Year;
+            }
             if (y == 0)
             {
                 DateTime n = e.Next(DateTime.Today);   // không ghi năm thì lấy lần tới

@@ -106,6 +106,7 @@ namespace LichAm
         static List<UserEvent> items;
         static DateTime stamp;          // giờ ghi của file lúc đọc hoặc ghi gần nhất
         static string syncDir;          // thư mục trong OneDrive, null: không đồng bộ
+        static bool dirty;              // có sửa đổi chưa ghi được sang OneDrive
         public static event EventHandler Changed;
         const string FileName = "su_kien.txt";
 
@@ -141,70 +142,103 @@ namespace LichAm
             return added;
         }
 
+        public static bool Syncing { get { return syncDir != null; } }
+
         public static void Load()
         {
             items = new List<UserEvent>();
-            foreach (string f in new[] { FilePath, LocalPath })   // file trong OneDrive chưa đọc được thì tạm dùng bản dự phòng
+            if (syncDir == null) { TryRead(LocalPath, items); return; }
+            List<UserEvent> local = new List<UserEvent>();
+            bool hasLocal = TryRead(LocalPath, local);
+            DateTime t = File.GetLastWriteTimeUtc(FilePath);
+            if (!TryRead(FilePath, items))
             {
-                try
-                {
-                    if (!File.Exists(f)) continue;
-                    DateTime t = File.GetLastWriteTimeUtc(f);
-                    items = Read(f);
-                    if (f == FilePath) stamp = t;
-                    return;
-                }
-                catch { }
+                // File chung chưa có hoặc chưa đọc được: tạm dùng bản dự phòng, Refresh sẽ gộp lại sau
+                items = local;
+                dirty = hasLocal;
+                return;
             }
+            stamp = t;
+            // Lần trước sửa mà chưa ghi được sang OneDrive thì bản dự phòng mới hơn: gộp phần đó vào
+            if (hasLocal && File.GetLastWriteTimeUtc(LocalPath) > t.AddSeconds(3) && Merge(items, local)) dirty = true;
+        }
+
+        static bool TryRead(string path, List<UserEvent> into)
+        {
+            try
+            {
+                if (!File.Exists(path)) return false;
+                into.AddRange(Read(path));
+                return true;
+            }
+            catch { return false; }
         }
 
         /// Bật đồng bộ (dir là thư mục trong OneDrive) hoặc tắt (null). merge: gộp danh sách đang có của máy này vào danh sách chung.
         public static void SetSync(string dir, bool merge)
         {
-            List<UserEvent> old = merge ? new List<UserEvent>(All) : null;
-            if (dir != null) Directory.CreateDirectory(dir);
-            syncDir = dir;
-            stamp = DateTime.MinValue;
-            if (dir != null && merge)
+            // Thư mục OneDrive không còn (đã thoát tài khoản, đổi chỗ) thì báo lỗi, không tự tạo thư mục giả
+            if (dir != null && !Directory.Exists(Path.GetDirectoryName(dir))) throw new DirectoryNotFoundException("Không thấy thư mục " + Path.GetDirectoryName(dir));
+            List<UserEvent> list = new List<UserEvent>();
+            if (merge)
             {
-                // Đọc file chung bị lỗi thì báo lỗi luôn, không ghi đè lên danh sách của máy kia
-                try { items = File.Exists(FilePath) ? Read(FilePath) : new List<UserEvent>(); }
-                catch { syncDir = null; items = old; throw; }
-                Merge(items, old);
+                List<UserEvent> old = All;
+                if (dir != null)
+                {
+                    Directory.CreateDirectory(dir);
+                    string f = Path.Combine(dir, FileName);
+                    if (File.Exists(f)) list = Read(f);   // đọc lỗi thì dừng ở đây, không ghi đè lên danh sách của máy kia
+                }
+                Merge(list, old);
+            }
+            else if (dir != null) Directory.CreateDirectory(dir);
+            syncDir = dir;
+            dirty = false;
+            stamp = DateTime.MinValue;
+            if (merge)
+            {
+                items = list;
+                if (dir != null && File.Exists(FilePath)) stamp = File.GetLastWriteTimeUtc(FilePath);
                 Save();
             }
-            else if (dir != null) Load();
-            else if (merge) Save();
+            else
+            {
+                Load();
+                if (Changed != null) Changed(null, EventArgs.Empty);
+            }
         }
 
-        /// Máy khác vừa sửa danh sách qua OneDrive thì đọc lại. Gọi định kỳ và trước mỗi lần sửa.
+        /// Máy khác vừa sửa danh sách qua OneDrive thì đọc lại; lần ghi trước bị lỗi thì ghi lại. Gọi định kỳ và trước mỗi lần sửa.
         public static void Refresh()
         {
             if (syncDir == null || items == null) return;
-            bool changed = false, conflict = false;
+            bool changed = false;
             try
             {
                 if (File.Exists(FilePath) && File.GetLastWriteTimeUtc(FilePath) != stamp)
                 {
                     DateTime t = File.GetLastWriteTimeUtc(FilePath);
-                    items = Read(FilePath);
+                    List<UserEvent> moi = Read(FilePath);
+                    if (dirty) Merge(moi, items);   // máy này còn phần chưa ghi được
+                    items = moi;
                     stamp = t;
                     changed = true;
-                    try { File.Copy(FilePath, LocalPath, true); } catch { }
+                    if (!dirty) try { File.Copy(FilePath, LocalPath, true); } catch { }
                 }
                 // Hai máy cùng sửa một lúc: OneDrive để riêng một file "su_kien-TÊNMÁY.txt". Gộp vào rồi bỏ file đó.
                 foreach (string f in Directory.GetFiles(syncDir, "su_kien-*.txt"))
                 {
-                    Merge(items, Read(f));
+                    if (Merge(items, Read(f))) changed = true;
                     Write();
-                    File.Delete(f);
-                    conflict = true;
+                    if (!dirty) File.Delete(f);
                 }
+                if (dirty) Write();
             }
             catch { }
-            if ((changed || conflict) && Changed != null) Changed(null, EventArgs.Empty);
+            if (changed && Changed != null) Changed(null, EventArgs.Empty);
         }
 
+        // Ghi bản dự phòng trên máy trước, rồi ghi sang OneDrive. OneDrive đang giữ file thì để dirty, Refresh ghi lại sau.
         static void Write()
         {
             List<string> lines = new List<string>();
@@ -212,8 +246,16 @@ namespace LichAm
             Directory.CreateDirectory(Path.GetDirectoryName(LocalPath));
             File.WriteAllLines(LocalPath, lines.ToArray(), new UTF8Encoding(true));
             if (syncDir == null) return;
-            File.WriteAllLines(FilePath, lines.ToArray(), new UTF8Encoding(true));
-            stamp = File.GetLastWriteTimeUtc(FilePath);
+            dirty = true;
+            try
+            {
+                // File chung có nội dung máy này chưa đọc được: không ghi đè
+                if (File.Exists(FilePath) && File.GetLastWriteTimeUtc(FilePath) != stamp) return;
+                File.WriteAllLines(FilePath, lines.ToArray(), new UTF8Encoding(true));
+                stamp = File.GetLastWriteTimeUtc(FilePath);
+                dirty = false;
+            }
+            catch { }
         }
 
         static void Save()

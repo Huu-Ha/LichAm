@@ -36,7 +36,8 @@ namespace LichAm
         DateTime upcomingFor = DateTime.MinValue;
         List<InfoRow> upcomingRows;
         int infoRows = 4;         // số dòng tối đa của vùng ngày lễ, sự kiện
-        bool compact;             // màn hình thấp: bớt dòng, ô ngày thấp hơn
+        int compact;              // màn hình thấp. 1: bớt dòng, ô ngày thấp hơn; 2: bỏ cả thời tiết
+        DateTime toggledAt = DateTime.MinValue;
         bool weatherView;         // đang xem biểu đồ thời tiết ở chỗ lưới ngày
 
         // Một dòng ở vùng ngày lễ: chấm màu, ngày, tên, còn bao lâu.
@@ -117,8 +118,8 @@ namespace LichAm
         {
             pad = S(16);
             int w = S(372);
-            bool wx = Weather.Place != Weather.Off;
-            infoRows = compact ? 2 : wx ? 3 : 4;
+            bool wx = Weather.Place != Weather.Off && compact < 2;
+            infoRows = compact > 0 ? 2 : wx ? 3 : 4;
             rCard = new Rectangle(pad, pad, S(78), S(78));
             yInfo = rCard.Bottom + S(10);
             ySep = yInfo + S(60) + infoRows * S(19) + S(2);   // mỗi ngày lễ, sự kiện một dòng
@@ -138,7 +139,7 @@ namespace LichAm
             yWeek = yMonth + S(46);
             yGrid = yWeek + S(26);
             cellW = (w - 2 * pad) / 7;
-            cellH = S(compact ? 38 : 44);
+            cellH = S(compact > 0 ? 38 : 44);
             for (int i = 0; i < 42; i++)
                 cellRect[i] = new Rectangle(pad + (i % 7) * cellW, yGrid + (i / 7) * cellH, cellW, cellH);
             yLegend = yGrid + 6 * cellH + S(6);
@@ -265,14 +266,16 @@ namespace LichAm
             Rectangle wa = scr.WorkingArea, b = scr.Bounds;
             int gap = S(12);
             // Màn hình thấp (máy tính xách tay phóng chữ 150%) thì dùng bố cục gọn để không tràn
-            compact = false;
-            BuildLayout();
-            if (Height > wa.Height - gap) { compact = true; BuildLayout(); }
+            for (compact = 0; ; compact++)
+            {
+                BuildLayout();
+                if (Height <= wa.Height - gap || compact == 2) break;
+            }
             int x = wa.Right - Width - gap;
             int y = wa.Bottom - Height - gap;
             if (wa.Top > b.Top) y = wa.Top + gap;                 // taskbar ở trên
             if (wa.Left > b.Left) x = wa.Left + gap;              // taskbar bên trái
-            Location = new Point(x, y);
+            Location = new Point(Math.Max(wa.Left, x), Math.Max(wa.Top, y));
         }
 
         public void HidePopup()
@@ -362,7 +365,7 @@ namespace LichAm
             if (rows.Count > 2) rows.RemoveRange(2, rows.Count - 2);
             int tetYear = sl.Year + 1;
             DateTime tet = Lunar.ToSolar(1, 1, tetYear, false);
-            bool showTet = (tet - selected).Days <= 330;
+            bool showTet = (tet - selected).Days <= 330 && rows.Count < infoRows;
             List<InfoRow> next = UpcomingRows();
             int room = infoRows - rows.Count - (showTet ? 1 : 0);
             List<InfoRow> later = new List<InfoRow>();
@@ -427,9 +430,9 @@ namespace LichAm
                     cl = (l.Day == 1 || l.Day == 15) ? th.LunarFirst : th.SubText;
                     if (other) { cn = Blend(cn, th.Back, 0.55); cl = Blend(cl, th.Back, 0.55); }
                 }
-                DrawText(g, d.Day.ToString(), fCellNum, new Rectangle(r.X, r.Y + S(4), r.Width, S(22)), cn, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+                DrawText(g, d.Day.ToString(), fCellNum, new Rectangle(r.X, r.Y + S(compact > 0 ? 1 : 4), r.Width, S(compact > 0 ? 20 : 22)), cn, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
                 string ls = l.Day == 1 ? l.Day + "/" + l.Month + (l.Leap ? "N" : "") : l.Day.ToString();
-                DrawText(g, ls, fCellLunar, new Rectangle(r.X, r.Y + S(25), r.Width, S(14)), cl, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+                DrawText(g, ls, fCellLunar, new Rectangle(r.X, r.Y + S(compact > 0 ? 19 : 25), r.Width, S(14)), cl, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
                 if (cellHoliday[i])
                 {
                     int dot = Math.Max(4, S(5));
@@ -497,9 +500,11 @@ namespace LichAm
             DrawText(g, Do(w.Temp), fDegree, new Rectangle(x + S(40), y, S(56), rWeather.Height), th.Text, TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
             int hi = w.HourIndex(DateTime.Now);
             string sub = "Cảm giác " + Do(w.Feels) + " · Ẩm " + Math.Round(w.Humidity) + "%" + (hi >= 0 ? " · Mưa " + w.HourRain[hi] + "%" : "");
+            bool cu = (DateTime.Now - w.Fetched).TotalHours > 3;   // mất mạng lâu: ghi rõ giờ của số liệu
+            if (cu) sub = "Số liệu lúc " + w.Fetched.ToString("HH:mm dd/MM") + ", chưa tải lại được";
             int tx = x + S(92);
             DrawText(g, Weather.MoTa(w.Code) + " · " + Weather.Place, fLunar, new Rectangle(tx, y + S(4), right - tx - S(16), S(20)), th.Text, TextFormatFlags.Left | TextFormatFlags.EndEllipsis);
-            DrawText(g, sub, fCardSmall, new Rectangle(tx, y + S(24), right - tx - S(16), S(18)), th.SubText, TextFormatFlags.Left | TextFormatFlags.EndEllipsis);
+            DrawText(g, sub, fCardSmall, new Rectangle(tx, y + S(24), right - tx - S(16), S(18)), cu ? th.Holiday : th.SubText, TextFormatFlags.Left | TextFormatFlags.EndEllipsis);
             DrawText(g, weatherView ? "\uE70E" : "\uE70D", fIcon, new Rectangle(right - S(14), y, S(14), rWeather.Height), th.SubText, TextFormatFlags.Right | TextFormatFlags.VerticalCenter);
         }
 
@@ -511,12 +516,16 @@ namespace LichAm
             DrawText(g, "24 giờ tới", fMonth, new Rectangle(pad, yMonth, rPlace.Left - pad, S(22)), th.Text, TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
             DrawButton(g, rPlace, "Đổi nơi", fBtn, "place");
             DrawButton(g, rBack, "Về lịch", fBtn, "back");
-            if (w == null) return;
+            if (w == null)
+            {
+                DrawText(g, "Chưa tải được số liệu, đang chờ mạng...", fSmall, new Rectangle(pad, yMonth + S(48), right - pad, S(20)), th.SubText, TextFormatFlags.Left);
+                return;
+            }
             bool cu = (DateTime.Now - w.Fetched).TotalHours > 3;
             DrawText(g, "Open-Meteo, lúc " + w.Fetched.ToString(cu ? "HH:mm dd/MM" : "HH:mm"), fMonthSub, new Rectangle(pad, yMonth + S(22), rPlace.Left - pad, S(18)), cu ? th.Holiday : th.SubText, TextFormatFlags.Left | TextFormatFlags.EndEllipsis);
 
             int bottom = yFooter - S(6), top = yMonth + S(48);
-            int rowH = S(compact ? 19 : 22), days = 0;
+            int rowH = S(compact > 0 ? 19 : 22), days = 0;
             for (int i = 0; i < w.DayTime.Length; i++) if (w.DayTime[i] >= DateTime.Today) days++;
             int yDays = bottom - days * rowH;
             int first = w.HourIndex(DateTime.Now);
@@ -682,12 +691,16 @@ namespace LichAm
                 return;
             }
             if (e.Button != MouseButtons.Left) return;
+            // Vừa bấm chuyển lịch và thời tiết mà bấm đúp thì bỏ cú thứ hai, kẻo trúng nút khác ở cùng chỗ
+            bool vuaChuyen = (DateTime.Now - toggledAt).TotalMilliseconds < 600;
+            toggledAt = DateTime.MinValue;
+            if (e.Clicks == 2 && vuaChuyen) return;
             string h = HitButton(e.Location);
             // Bấm đúp vào một ngày: thêm sự kiện vào ngày đó (cú bấm đầu đã chọn ngày)
             if (e.Clicks == 2 && h.Length == 0 && HitCell(e.Location) >= 0) { RequestAdd(selected); return; }
             if (h == "add") { RequestAdd(null); return; }
             if (h == "weather" && !Weather.HasPlace || h == "place") { HidePopup(); if (PlaceRequested != null) PlaceRequested(this, EventArgs.Empty); return; }
-            if (h == "weather" || h == "back") { weatherView = !weatherView; Invalidate(); return; }
+            if (h == "weather" || h == "back") { weatherView = !weatherView; toggledAt = DateTime.Now; hover = ""; hoverCell = -1; Invalidate(); return; }
             if (h == "events") { HidePopup(); if (EventsRequested != null) EventsRequested(this, EventArgs.Empty); return; }
             if (h == "update") { HidePopup(); if (UpdateRequested != null) UpdateRequested(this, EventArgs.Empty); return; }
             if (h == "prev") SetView(viewMonth.AddMonths(-1), selected);
@@ -704,7 +717,8 @@ namespace LichAm
         void RequestAdd(DateTime? d)
         {
             HidePopup();
-            if (AddEventRequested != null) AddEventRequested(d);
+            // Xử lý xong cú bấm rồi mới mở hộp, để lịch đóng hẳn trước
+            BeginInvoke((Action)delegate { if (AddEventRequested != null) AddEventRequested(d); });
         }
 
         protected override void OnMouseWheel(MouseEventArgs e)

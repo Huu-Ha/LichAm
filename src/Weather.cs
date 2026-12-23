@@ -117,6 +117,7 @@ namespace LichAm
         public static WeatherData Data;
         public static event EventHandler Changed;   // gọi từ luồng tải, nơi nhận tự chuyển về luồng giao diện
         static int busy;
+        static readonly object gate = new object();   // đổi nơi và nhận số liệu không chen nhau
         static DateTime lastTry = DateTime.MinValue;
 
         public static bool HasPlace { get { return Place.Length > 0 && Place != Off; } }
@@ -133,8 +134,7 @@ namespace LichAm
 
         public static void SetPlace(string name)
         {
-            Place = name ?? "";
-            Data = null;
+            lock (gate) { Place = name ?? ""; Data = null; }
             lastTry = DateTime.MinValue;
             if (HasPlace) LoadCache();
             Refresh();
@@ -180,10 +180,13 @@ namespace LichAm
                     string json;
                     using (WebClient wc = new WebClient()) { wc.Encoding = Encoding.UTF8; json = wc.DownloadString(url); }
                     WeatherData w = WeatherData.Parse(json, DateTime.Now);
-                    if (place != Place) again = true;   // vừa đổi nơi trong lúc tải
-                    else if (w != null)
+                    lock (gate)
                     {
-                        Data = w;
+                        again = place != Place;   // vừa đổi nơi trong lúc tải
+                        if (!again && w != null) Data = w;
+                    }
+                    if (!again && w != null)
+                    {
                         Directory.CreateDirectory(Path.GetDirectoryName(CacheFile));
                         File.WriteAllText(CacheFile, place + "|" + w.Fetched.ToString("s") + "\n" + json, Encoding.UTF8);
                     }

@@ -1,3 +1,4 @@
 # File sinh ra khi biên dịch, tạo lại bằng build.ps1
 VN_LichAm.exe
 *.pdb
+anh_chup/

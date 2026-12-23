@@ -170,14 +170,13 @@ namespace LichAm
 
         public TrayApp(EventWaitHandle showSignal, bool showNow)
         {
-            if (Settings.GetText("SyncDir").Length > 0)
-                try { EventStore.SetSync(Settings.GetText("SyncDir"), false); } catch { }
+            KeepSync();
             Weather.SetPlace(Settings.GetText("Place"));
             cal = new CalendarForm();
             IntPtr force = cal.Handle;   // tạo handle để BeginInvoke từ luồng khác
             cal.ConvertRequested += delegate { OpenConverter(cal.Selected); };
             cal.EventsRequested += delegate { OpenEvents(); };
-            cal.AddEventRequested += delegate(DateTime? d) { EventsForm.Add(d); };
+            cal.AddEventRequested += delegate(DateTime? d) { AddEvent(d); };
             cal.PlaceRequested += delegate { ChoosePlace(); };
             cal.UpdateRequested += delegate { AskUpdate(); };
 
@@ -193,9 +192,9 @@ namespace LichAm
             sepDoUpdate = new ToolStripSeparator();
             sepDoUpdate.Visible = false;
             menu.Items.Add(sepDoUpdate);
-            menu.Items.Add("Mở lịch", null, delegate { cal.ShowNear(Rectangle.Empty); }).Font = new Font("Segoe UI Semibold", 9.5f);
+            menu.Items.Add("Mở lịch", null, delegate { if (!DialogOpen()) cal.ShowNear(Rectangle.Empty); }).Font = new Font("Segoe UI Semibold", 9.5f);
             menu.Items.Add("Đổi ngày âm ↔ dương...", null, delegate { OpenConverter(DateTime.Today); });
-            menu.Items.Add("Thêm sự kiện...", null, delegate { cal.HidePopup(); EventsForm.Add(null); });
+            menu.Items.Add("Thêm sự kiện...", null, delegate { AddEvent(null); });
             menu.Items.Add("Sự kiện của tôi...", null, delegate { OpenEvents(); });
             menu.Items.Add(new ToolStripSeparator());
             miReplace = new ToolStripMenuItem("Thay lịch Windows khi bấm đồng hồ");
@@ -263,7 +262,7 @@ namespace LichAm
             hook.PopupBounds = delegate { return cal.ShownBounds; };
             hook.ClockClicked += delegate(Rectangle r) { cal.BeginInvoke((Action)delegate { Toggle(r, true); }); };
             hook.OutsideClick += delegate { cal.BeginInvoke((Action)delegate { if (!cal.MenuOpen) cal.HidePopup(); }); };
-            EventStore.Changed += delegate { Settings.Set("LastNotify", 0); cal.BeginInvoke((Action)CheckReminders); };
+            EventStore.Changed += delegate { Settings.Set("LastNotify", 0); notified = 0; cal.BeginInvoke((Action)CheckReminders); };
             tray.BalloonTipClicked += delegate
             {
                 if (balloonIsUpdate) AskUpdate();
@@ -275,7 +274,7 @@ namespace LichAm
 
             timer = new System.Windows.Forms.Timer();
             timer.Interval = 20000;
-            timer.Tick += delegate { UpdateIcon(false); TryPromote(); EventStore.Refresh(); if (DateTime.Now.Hour >= 7) CheckReminders(); };
+            timer.Tick += delegate { UpdateIcon(false); TryPromote(); KeepSync(); if (DateTime.Now.Hour >= 7) CheckReminders(); };
             timer.Start();
             System.Windows.Forms.Timer first = new System.Windows.Forms.Timer();
             first.Interval = 3000;
@@ -293,7 +292,7 @@ namespace LichAm
                 while (true)
                 {
                     showSignal.WaitOne();
-                    try { cal.BeginInvoke((Action)delegate { cal.ShowNear(Rectangle.Empty); }); } catch { return; }
+                    try { cal.BeginInvoke((Action)delegate { if (!DialogOpen()) cal.ShowNear(Rectangle.Empty); }); } catch { return; }
                 }
             });
             t.IsBackground = true;
@@ -302,8 +301,32 @@ namespace LichAm
             if (showNow) cal.BeginInvoke((Action)delegate { cal.ShowNear(Rectangle.Empty); });
         }
 
+        // Đang mở hộp thêm sự kiện, chọn nơi... thì đưa hộp đó lên thay vì mở thêm: lúc này các cửa sổ khác của
+        // chương trình bị khoá, lịch có hiện ra cũng không bấm được.
+        static bool DialogOpen()
+        {
+            foreach (Form f in Application.OpenForms)
+                if (f.Modal && f.Visible) { f.Activate(); Native.ForceForeground(f.Handle); return true; }
+            return false;
+        }
+
+        void AddEvent(DateTime? on)
+        {
+            cal.HidePopup();
+            if (!DialogOpen()) EventsForm.Add(on);
+        }
+
+        // OneDrive chưa sẵn sàng lúc mở máy thì thử lại sau.
+        void KeepSync()
+        {
+            string dir = Settings.GetText("SyncDir");
+            if (dir.Length > 0 && !EventStore.Syncing) try { EventStore.SetSync(dir, false); } catch { }
+            EventStore.Refresh();
+        }
+
         void ChoosePlace()
         {
+            if (DialogOpen()) return;
             cal.HidePopup();
             using (PlaceDialog d = new PlaceDialog())
             {
@@ -316,6 +339,7 @@ namespace LichAm
 
         void ToggleSync()
         {
+            if (DialogOpen()) return;
             try
             {
                 if (miSync.Checked) { EventStore.SetSync(null, true); Settings.SetText("SyncDir", ""); miSync.Checked = false; return; }
@@ -335,11 +359,13 @@ namespace LichAm
             catch (Exception ex) { MessageBox.Show("Không đồng bộ được: " + ex.Message, "Lịch âm", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
         }
 
+        int notified;
         DateTime? balloonDate;
         EventsForm eventsForm;
 
         void OpenEvents()
         {
+            if (DialogOpen()) return;
             cal.HidePopup();
             if (eventsForm == null || eventsForm.IsDisposed) eventsForm = new EventsForm();
             eventsForm.Open();
@@ -350,7 +376,8 @@ namespace LichAm
         {
             DateTime today = DateTime.Today;
             int key = today.Year * 10000 + today.Month * 100 + today.Day;
-            if (Settings.Get("LastNotify", 0) == key) return;
+            if (notified == key || Settings.Get("LastNotify", 0) == key) return;
+            notified = key;   // không ghi được cấu hình thì vẫn chỉ nhắc một lần
             System.Collections.Generic.List<System.Collections.Generic.KeyValuePair<UserEvent, DateTime>> up = EventStore.Upcoming(today);
             Settings.Set("LastNotify", key);
             DateTime moonDate = today;
@@ -463,6 +490,7 @@ namespace LichAm
 
         void Toggle(Rectangle anchor, bool fromClock)
         {
+            if (DialogOpen()) return;
             bool really = cal.ReallyShown;
             Log.W("Toggle: clock=" + fromClock + " Visible=" + cal.Visible + " really=" + really + " tuLucDong=" + (DateTime.Now - cal.LastHidden).TotalMilliseconds);
             if (really) { cal.HidePopup(); return; }
@@ -474,6 +502,7 @@ namespace LichAm
 
         void OpenConverter(DateTime d)
         {
+            if (DialogOpen()) return;
             cal.HidePopup();
             if (conv == null)
             {
