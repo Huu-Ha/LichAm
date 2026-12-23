@@ -11,5 +11,5 @@ $nguon = @(Get-ChildItem (Join-Path $goc 'src') -Filter *.cs | ForEach-Object Fu
     "/r:$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\WPF\WindowsBase.dll" $nguon
 if ($LASTEXITCODE -ne 0) { throw 'Biên dịch lỗi' }
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
-& $ra (Join-Path $goc 'anh_chup')
+& $ra (Join-Path $goc 'anh_chup') (Join-Path $goc 'VN_LichAm.exe')
 exit $LASTEXITCODE

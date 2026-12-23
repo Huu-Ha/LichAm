@@ -5,6 +5,7 @@ using System.Drawing;
 using System.Globalization;
 using System.IO;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Windows.Forms;
@@ -57,7 +58,7 @@ static class ChupGiaoDien
         Directory.CreateDirectory(dir);
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
-        try { Chay(); }
+        try { Chay(); PhongChu(); if (args.Length > 1) BamDongHo(args[1]); }
         finally { try { File.Delete(EventStore.LocalPath); } catch { } }
         Console.WriteLine(fail == 0 ? "GIAO DIỆN ĐÚNG" : "GIAO DIỆN CÓ " + fail + " LỖI");
         return fail;
@@ -128,6 +129,97 @@ static class ChupGiaoDien
             WeatherData w = Weather.Data;
             Ok(w.HourTime.Length == 168 && w.DayTime.Length == 7 && w.Temp > -10 && w.Temp < 50 && Weather.MoTa(w.Code).Length > 0, "Thời tiết thật Hà Nội: " + w.Temp + " độ, " + Weather.MoTa(w.Code));
         }
+    }
+
+    // Màn hình Full HD phóng chữ 100%, 125%, 150%: lịch vừa màn hình, chữ ở các nút không bị cắt.
+    static void PhongChu()
+    {
+        foreach (float k in new[] { 1f, 1.25f, 1.5f })
+        {
+            CalendarForm c = new CalendarForm();
+            float goc = Lay<float>(c, "sc");
+            foreach (FieldInfo f in typeof(CalendarForm).GetFields(Rieng))
+                if (f.FieldType == typeof(Font)) { Font cu = (Font)f.GetValue(c); f.SetValue(c, new Font(cu.FontFamily, cu.Size * k / goc, cu.Style)); }
+            Dat(c, "sc", k);
+            int cao = 1080 - (int)(48 * k) - (int)(12 * k), muc = 0;
+            for (; muc <= 2; muc++) { Dat(c, "compact", muc); Goi(c, "BuildLayout"); if (c.Height <= cao) break; }
+            Ok(muc < 2, "Full HD " + k * 100 + "%: vừa màn hình, còn thời tiết (mức gọn " + muc + ", cao " + c.Height + "/" + cao + ")");
+            Font nho = Lay<Font>(c, "fSmall"), nut = Lay<Font>(c, "fBtn");
+            string[,] chu = { { "rAdd", "Thêm sự kiện", "34" }, { "rEvents", "Danh sách", "12" }, { "rConvert", "Đổi âm ↔ dương", "12" }, { "rPlace", "Đổi nơi", "4" }, { "rBack", "Về lịch", "4" } };
+            for (int i = 0; i < chu.GetLength(0); i++)
+            {
+                int can = TextRenderer.MeasureText(chu[i, 1], i < 3 ? nho : nut, Size.Empty, TextFormatFlags.NoPadding).Width, co = Lay<Rectangle>(c, chu[i, 0]).Width - (int)(int.Parse(chu[i, 2]) * k);
+                Ok(can <= co, "  chữ \"" + chu[i, 1] + "\" cần " + can + ", có " + co);
+            }
+            c.Dispose();
+        }
+    }
+
+    [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] static extern void mouse_event(uint f, int x, int y, uint d, IntPtr e);
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out int pid);
+    delegate bool Duyet(IntPtr h, IntPtr l);
+    [DllImport("user32.dll")] static extern bool EnumWindows(Duyet f, IntPtr l);
+
+    static bool DangHien(int pid)
+    {
+        bool co = false;
+        EnumWindows(delegate(IntPtr h, IntPtr l)
+        {
+            int p; GetWindowThreadProcessId(h, out p);
+            StringBuilder s = new StringBuilder(100); GetWindowText(h, s, 100);
+            if (p == pid && IsWindowVisible(h) && s.ToString() == "Lịch âm") co = true;
+            return true;
+        }, IntPtr.Zero);
+        return co;
+    }
+
+    static string TrenCung()
+    {
+        IntPtr h = GetForegroundWindow();
+        StringBuilder c = new StringBuilder(200), t = new StringBuilder(200); GetClassName(h, c, 200); GetWindowText(h, t, 200);
+        int p; GetWindowThreadProcessId(h, out p);
+        string ten = ""; try { ten = System.Diagnostics.Process.GetProcessById(p).ProcessName; } catch { }
+        return ten + " / " + c + " / " + t;
+    }
+
+    static void BamChuot(int x, int y)
+    {
+        SetCursorPos(x, y); Cho(200);
+        mouse_event(2, 0, 0, 0, IntPtr.Zero); Cho(60); mouse_event(4, 0, 0, 0, IntPtr.Zero); Cho(1500);
+    }
+
+    // Chạy đúng file exe phát hành, bấm vào đồng hồ thật trên thanh tác vụ.
+    static void BamDongHo(string exe)
+    {
+        ClockHook do_ = new ClockHook(); do_.Enabled = false; do_.Start();   // chỉ để dò vị trí đồng hồ
+        for (int i = 0; i < 100 && do_.MainClock.IsEmpty; i++) Cho(200);
+        Rectangle r = do_.MainClock; do_.Dispose();
+        if (r.IsEmpty) { Console.WriteLine("CHÚ Ý: máy này không có đồng hồ trên thanh tác vụ, bỏ qua phần bấm đồng hồ"); return; }
+        int x = r.X + r.Width / 2, y = r.Y + r.Height / 2;
+        Console.WriteLine("Đồng hồ ở " + r + ", Windows " + Environment.OSVersion.Version);
+        BamChuot(x, y); Console.WriteLine("Chưa chạy Lịch âm, bấm đồng hồ ra: " + TrenCung());
+        SendKeys.SendWait("{ESC}"); Cho(1000);
+        System.Diagnostics.Process p = System.Diagnostics.Process.Start(exe, "--auto");
+        try
+        {
+            Cho(12000);
+            Ok(!p.HasExited && !DangHien(p.Id), "File exe chạy nền, chưa tự hiện lịch");
+            BamChuot(x, y); string tren = TrenCung();
+            Ok(DangHien(p.Id), "Bấm đồng hồ: Lịch âm hiện ra");
+            Ok(tren.StartsWith(System.Diagnostics.Process.GetProcessById(p.Id).ProcessName), "Lịch Windows không bật lên cùng, trên cùng là: " + tren);
+            using (Bitmap b = new Bitmap(Screen.PrimaryScreen.Bounds.Width, Screen.PrimaryScreen.Bounds.Height))
+            { using (Graphics g = Graphics.FromImage(b)) g.CopyFromScreen(0, 0, 0, 0, b.Size); b.Save(Path.Combine(dir, "12-man-hinh.png")); }
+            BamChuot(x, y); Ok(!DangHien(p.Id), "Bấm đồng hồ lần nữa: lịch đóng");
+            for (int i = 0; i < 6; i++) BamChuot(x, y);
+            Ok(!DangHien(p.Id) && !p.HasExited, "Bấm liên tục 6 lần: mở đóng đúng nhịp");
+            BamChuot(x, y); BamChuot(200, 200); Ok(!DangHien(p.Id), "Bấm ra ngoài: lịch đóng");
+        }
+        finally { try { p.Kill(); } catch { } }
     }
 
     static int DeviceDpi(this Control c) { using (Graphics g = c.CreateGraphics()) return (int)g.DpiX; }
