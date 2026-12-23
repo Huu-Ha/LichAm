@@ -77,6 +77,84 @@ static class TestLunar
         Ok(lines, "Không dòng nào dài quá 75 byte");
     }
 
+    static void CheckNhapNgay()
+    {
+        int d, m, y;
+        Ok(UserEvent.ParseDate("15/8", out d, out m, out y) && d == 15 && m == 8 && y == 0, "Gõ 15/8");
+        Ok(UserEvent.ParseDate(" 5-8-27 ", out d, out m, out y) && d == 5 && m == 8 && y == 2027, "Gõ 5-8-27");
+        Ok(UserEvent.ParseDate("15 8 2027", out d, out m, out y) && y == 2027, "Gõ 15 8 2027");
+        Ok(!UserEvent.ParseDate("15/13", out d, out m, out y) && !UserEvent.ParseDate("158", out d, out m, out y), "Ngày sai thì không nhận");
+        UserEvent mot = UserEvent.FromLine("NAM2027|AM|15|8|3|Họp họ | nhánh 2");
+        DateTime n = mot.Next(new DateTime(2026, 12, 23));
+        Ok(n == new DateTime(2027, 9, 15) && mot.Name == "Họp họ | nhánh 2" && mot.ToLine() == "NAM2027|AM|15|8|3|Họp họ | nhánh 2", "Sự kiện một lần 15/8/2027 âm là " + n.ToString("dd/MM/yyyy"));
+        Ok(mot.Next(new DateTime(2027, 9, 16)) == UserEvent.Never && !mot.OccursOn(new DateTime(2028, 10, 3), Lunar.FromSolar(new DateTime(2028, 10, 3))), "Qua rồi thì không lặp lại");
+        System.Collections.Generic.List<UserEvent> ds = new System.Collections.Generic.List<UserEvent>();
+        ds.Add(mot);
+        string ics = EventStore.ToIcs(ds, new DateTime(2026, 12, 23), 10);
+        Ok(ics.Split(new string[] { "BEGIN:VEVENT" }, StringSplitOptions.None).Length == 2 && !ics.Contains("RRULE"), "File .ics ghi sự kiện một lần đúng một lần");
+        Ok(UserEvent.FromLine("DUONG|20|10|0|Sinh nhật").ToLine() == "DUONG|20|10|0|Sinh nhật", "Dòng của bản cũ đọc ghi giữ nguyên");
+    }
+
+    static void CheckDongBo()
+    {
+        string dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "LichAm_test_" + Guid.NewGuid().ToString("N"));
+        bool coSan = System.IO.File.Exists(EventStore.LocalPath);
+        if (coSan) { Console.WriteLine("BỎ QUA kiểm thử đồng bộ: máy này đang có danh sách sự kiện thật"); return; }
+        try
+        {
+            string chung = System.IO.Path.Combine(dir, "su_kien.txt");
+            EventStore.Replace(null, UserEvent.FromLine("AM|1|2|3|Máy nhà"));
+            System.IO.Directory.CreateDirectory(dir);
+            System.IO.File.WriteAllText(chung, "AM|3|4|3|Máy công ty\r\n");
+            EventStore.SetSync(dir, true);
+            Ok(EventStore.All.Count == 2 && System.IO.File.ReadAllLines(chung).Length == 2, "Bật đồng bộ thì gộp sự kiện hai máy");
+            System.IO.File.WriteAllText(chung, "AM|3|4|3|Máy công ty\r\n");
+            System.IO.File.SetLastWriteTimeUtc(chung, DateTime.UtcNow.AddMinutes(1));
+            EventStore.Replace(null, UserEvent.FromLine("AM|5|6|3|Thêm sau"));
+            Ok(EventStore.All.Count == 2 && !EventStore.All.Exists(delegate(UserEvent x) { return x.Name == "Máy nhà"; }), "Máy kia vừa xoá thì sửa tiếp trên danh sách mới, không làm sống lại");
+            System.IO.File.WriteAllText(System.IO.Path.Combine(dir, "su_kien-MAYNHA.txt"), "AM|7|8|3|Trùng giờ\r\n");
+            EventStore.Refresh();
+            Ok(EventStore.All.Count == 3 && System.IO.Directory.GetFiles(dir).Length == 1, "File xung đột của OneDrive được gộp lại");
+            // Máy kia vừa sửa mà file đang bị khoá, máy này sửa tiếp: không được ghi đè, mở khoá rồi thì gộp đủ hai bên
+            System.IO.File.WriteAllText(chung, "AM|9|9|3|Máy kia mới thêm\r\n");
+            System.IO.File.SetLastWriteTimeUtc(chung, DateTime.UtcNow.AddMinutes(2));
+            using (new System.IO.FileStream(chung, System.IO.FileMode.Open, System.IO.FileAccess.ReadWrite, System.IO.FileShare.None))
+                EventStore.Replace(null, UserEvent.FromLine("AM|8|8|3|Thêm lúc khoá"));
+            EventStore.Refresh();
+            string gop = System.IO.File.ReadAllText(chung);
+            Ok(gop.Contains("Máy kia mới thêm") && gop.Contains("Thêm lúc khoá"), "OneDrive đang khoá file thì không ghi đè, sau đó gộp đủ");
+            // Tắt chương trình khi chưa ghi được sang OneDrive, mở lại vẫn còn
+            System.IO.File.AppendAllText(EventStore.LocalPath, "AM|2|2|3|Chưa kịp ghi\r\n");
+            System.IO.File.SetLastWriteTimeUtc(EventStore.LocalPath, DateTime.UtcNow.AddMinutes(10));
+            EventStore.SetSync(dir, false);
+            EventStore.Refresh();
+            Ok(System.IO.File.ReadAllText(chung).Contains("Chưa kịp ghi"), "Phần chưa kịp ghi được gộp khi mở lại");
+            bool loi = false;
+            try { EventStore.SetSync(System.IO.Path.Combine(System.IO.Path.Combine(dir, "khong_co"), "VN_LichAm"), false); } catch { loi = true; }
+            Ok(loi && EventStore.Syncing, "Mất thư mục OneDrive thì báo lỗi, không tạo thư mục giả");
+            int truoc = EventStore.All.Count;
+            EventStore.SetSync(null, true);
+            Ok(EventStore.All.Count == truoc && System.IO.File.ReadAllLines(EventStore.LocalPath).Length == truoc, "Tắt đồng bộ vẫn giữ đủ sự kiện");
+        }
+        finally
+        {
+            try { System.IO.Directory.Delete(dir, true); } catch { }
+            try { System.IO.File.Delete(EventStore.LocalPath); } catch { }
+        }
+    }
+
+    static void CheckThoiTiet()
+    {
+        string json = "{\"latitude\":19.8,\"current_units\":{\"temperature_2m\":\"°C\"},\"current\":{\"time\":\"2026-12-23T14:45\",\"interval\":900,\"temperature_2m\":19.4,\"apparent_temperature\":18.9,\"relative_humidity_2m\":78,\"weather_code\":61,\"is_day\":1}," +
+            "\"hourly_units\":{\"time\":\"iso8601\"},\"hourly\":{\"time\":[\"2026-12-23T14:00\",\"2026-12-23T15:00\"],\"temperature_2m\":[19.4,-0.5],\"precipitation_probability\":[40,null]}," +
+            "\"daily_units\":{\"time\":\"iso8601\"},\"daily\":{\"time\":[\"2026-12-23\"],\"weather_code\":[61],\"temperature_2m_max\":[21.3],\"temperature_2m_min\":[15.2],\"precipitation_probability_max\":[55]}}";
+        WeatherData w = WeatherData.Parse(json, DateTime.Now);
+        Ok(w != null && w.Temp == 19.4 && w.Code == 61 && w.IsDay && w.HourTemp[1] == -0.5 && w.HourRain[1] == 0 && w.DayMax[0] == 21.3, "Đọc số liệu thời tiết");
+        Ok(w != null && w.HourIndex(new DateTime(2026, 12, 23, 15, 30, 0)) == 1 && w.HourIndex(new DateTime(2026, 12, 24)) == -1, "Tìm đúng giờ hiện tại");
+        Ok(WeatherData.Parse("{\"error\":true}", DateTime.Now) == null, "Trả lời lỗi thì bỏ qua");
+        Ok(Array.TrueForAll(Weather.Places, delegate(string s) { return s.Length > 1; }), Weather.Places.Length + " nơi xem thời tiết");
+    }
+
     static int Main()
     {
         Check(29, 1, 2025, 1, 1, 2025, false);   // Tết Ất Tỵ
@@ -144,6 +222,9 @@ static class TestLunar
         if (bad > 0) fail++;
         CheckUpdater();
         CheckIcs();
+        CheckNhapNgay();
+        CheckDongBo();
+        CheckThoiTiet();
         Console.WriteLine(fail == 0 ? "TẤT CẢ ĐÚNG" : "CÓ " + fail + " LỖI");
         return fail;
     }

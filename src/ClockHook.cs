@@ -280,7 +280,10 @@ namespace LichAm
                 AutomationElement el;
                 try { el = AutomationElement.FromHandle(tray); } catch { continue; }
                 AutomationElementCollection btns = el.FindAll(TreeScope.Descendants,
-                    new PropertyCondition(AutomationElement.ClassNameProperty, "SystemTray.OmniButton"));
+                    new OrCondition(
+                        new PropertyCondition(AutomationElement.ClassNameProperty, "SystemTray.OmniButton"),
+                        // Bản Windows mới tách riêng: đồng hồ là OmniButtonLeft, loa và chuông thông báo là OmniButtonRight
+                        new PropertyCondition(AutomationElement.ClassNameProperty, "SystemTray.OmniButtonLeft")));
                 AutomationElement clockEl = null, rightEl = null;
                 Rectangle best = Rectangle.Empty;
                 foreach (AutomationElement b in btns)

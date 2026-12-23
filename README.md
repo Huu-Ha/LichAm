@@ -14,17 +14,22 @@ Lịch âm thay cho khay lịch của Windows 10 và Windows 11. Bấm vào đ�
 - Icon số ngày âm nằm cạnh đồng hồ. Bấm vào đồng hồ hoặc icon là mở lịch, hoặc bấm phím Win+Alt+L.
 - Đang xem video toàn màn hình, trình chiếu hay chơi game thì bấm vào góc đồng hồ không mở lịch, nút của chương trình đó vẫn bấm được bình thường.
 - Phần đầu lịch hiện ngày âm, can chi, ngày hoàng đạo hoặc hắc đạo, tiết khí và giờ tốt.
-- Dưới đó là tối đa 4 dòng, mỗi ngày lễ hoặc sự kiện một dòng, xếp từ gần đến xa: của ngày đang chọn, các ngày trong 45 ngày tới, và Tết. Mỗi dòng có ngày và còn bao nhiêu ngày.
+- Dòng thời tiết hiện tại có hình vẽ, nhiệt độ, độ ẩm, khả năng mưa. Bấm vào để xem biểu đồ 24 giờ tới và dự báo 7 ngày. Lần đầu bấm để chọn nơi. Số liệu của [Open-Meteo](https://open-meteo.com) (CC BY 4.0). Không cần thì chọn "Không hiện thời tiết" ở mục "Nơi xem thời tiết" trong menu chuột phải.
+- Dưới phần giờ tốt là tối đa 4 dòng (đang hiện thời tiết thì 3 dòng), mỗi ngày lễ hoặc sự kiện một dòng, xếp từ gần đến xa: của ngày đang chọn, các ngày trong 45 ngày tới, và Tết. Mỗi dòng có ngày và còn bao nhiêu ngày.
 - Ô ngày có gạch xanh lá là ngày hoàng đạo, chấm cam là ngày lễ, chấm xanh dương là sự kiện bạn tự thêm.
 - Lăn chuột hoặc bấm PageUp, PageDown để đổi tháng, phím mũi tên để chọn ngày, Home để về hôm nay.
 - Màu lịch theo chế độ sáng, tối và màu nhấn của Windows.
 
-**Ngày giỗ, sinh nhật**
-- Bấm chuột phải vào một ngày trên lịch để thêm sự kiện. Ngày giỗ nên để theo âm lịch.
-- Sự kiện lặp lại hằng năm. Mỗi ngày chương trình nhắc một lần các sự kiện sắp tới, nhắc trước bao nhiêu ngày thì bạn tự chọn.
+**Ngày giỗ, sinh nhật, việc cần nhớ**
+- Bấm "Thêm sự kiện" ở chân lịch (hoặc Ctrl+N) rồi gõ ngày: `15/8` hoặc `15/8/2027`, chọn âm hay dương lịch. Lịch hiện ngay ngày âm, ngày dương tương ứng.
+- Ngày ở gần thì bấm đúp vào ô ngày trên lịch, ngày được điền sẵn.
+- Sự kiện lặp lại hằng năm hoặc chỉ một lần. Mỗi ngày chương trình nhắc một lần các sự kiện sắp tới, nhắc trước bao nhiêu ngày thì bạn tự chọn.
 - Giỗ rơi vào tháng nhuận thì tính vào tháng thường. Giỗ ngày 30 mà năm đó tháng thiếu thì tính vào ngày 29.
 - Nhắc trước một ngày và đúng ngày mùng 1, ngày rằm. Không cần thì bỏ dấu ở "Nhắc trước mùng 1 và rằm" trong menu chuột phải.
 - Bấm "Xuất ra lịch..." trong hộp Sự kiện để lưu file `.ics`, nhập vào Google Calendar (Cài đặt > Nhập và xuất) thì điện thoại cũng hiện và nhắc. Ngày âm lịch được tính sẵn 10 năm.
+
+**Dùng hai máy**
+- Bấm chuột phải vào icon số ngày âm, chọn "Đồng bộ sự kiện qua OneDrive" trên từng máy, cùng một tài khoản OneDrive. Danh sách của các máy được gộp lại, sau đó sửa ở máy nào máy kia cũng có.
 
 **Đổi ngày**
 - Đổi ngày âm sang dương và ngược lại, có chọn tháng nhuận.
@@ -68,6 +73,7 @@ Chạy `build.ps1` để biên dịch `VN_LichAm.exe` bằng trình biên dịch
 | `src\Holidays.cs` | Ngày lễ dương lịch và âm lịch |
 | `src\Events.cs`, `src\EventsForm.cs` | Sự kiện của người dùng và nhắc ngày |
 | `src\CalendarForm.cs`, `src\ConvertForm.cs`, `src\Theme.cs` | Giao diện lịch, đổi ngày, màu theo Windows |
+| `src\Weather.cs` | Tải thời tiết từ Open-Meteo, vẽ hình thời tiết |
 | `src\ClockHook.cs`, `src\TrayApp.cs` | Bắt cú bấm vào đồng hồ, icon ở khay hệ thống |
 | `src\Updater.cs` | Hỏi GitHub bản mới, tải `VN_LichAm.exe` và thay file đang chạy |
 | `src\Installer.cs` | Tự cài khi bấm đúp file tải về, gỡ cài đặt từ Settings > Apps |

@@ -28,6 +28,17 @@ jobs:
         shell: powershell
         run: .\tests\chay_test.ps1
 
+      - name: Chạy thử giao diện
+        shell: powershell
+        run: .\tests\chup_giao_dien.ps1
+
+      - name: Lưu ảnh giao diện
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Anh_giao_dien
+          path: anh_chup
+
       - name: Lưu file biên dịch
         uses: actions/upload-artifact@v4
         with:

@@ -36,6 +36,32 @@ namespace LichAm
             catch { }
         }
 
+        public static string GetText(string name)
+        {
+            try { using (RegistryKey k = Registry.CurrentUser.OpenSubKey(Key)) return k == null ? "" : k.GetValue(name) as string ?? ""; }
+            catch { return ""; }
+        }
+
+        public static void SetText(string name, string value)
+        {
+            try { using (RegistryKey k = Registry.CurrentUser.CreateSubKey(Key)) k.SetValue(name, value, RegistryValueKind.String); }
+            catch { }
+        }
+
+        /// Thư mục OneDrive của máy này, null nếu chưa cài hoặc chưa đăng nhập.
+        public static string OneDriveDir
+        {
+            get
+            {
+                foreach (string v in new[] { "OneDrive", "OneDriveConsumer", "OneDriveCommercial" })
+                {
+                    string d = Environment.GetEnvironmentVariable(v);
+                    if (!string.IsNullOrEmpty(d) && System.IO.Directory.Exists(d)) return d;
+                }
+                return null;
+            }
+        }
+
         public static bool AutoStart
         {
             get
@@ -57,10 +83,10 @@ namespace LichAm
             }
         }
 
-        // Windows 11 giấu icon khay mới vào nhóm ẩn. Đưa icon của chính chương trình ra taskbar một lần.
+        // Windows 11 giấu icon khay mới vào nhóm ẩn: đưa icon của chính chương trình ra taskbar. Chỉ làm khi mục icon
+        // chưa có lựa chọn nào (Windows có lúc tạo lại mục này); người dùng đã tự ẩn hoặc hiện thì để nguyên.
         public static bool PromoteTrayIcon()
         {
-            if (Get("PromotedOnce", 0) == 1) return false;
             try
             {
                 using (RegistryKey root = Registry.CurrentUser.OpenSubKey(@"Control Panel\NotifyIconSettings"))
@@ -74,8 +100,8 @@ namespace LichAm
                             string path = k.GetValue("ExecutablePath") as string;
                             if (path != null && string.Equals(path, Application.ExecutablePath, StringComparison.OrdinalIgnoreCase))
                             {
+                                if (k.GetValue("IsPromoted") != null) return false;
                                 k.SetValue("IsPromoted", 1, RegistryValueKind.DWord);
-                                Set("PromotedOnce", 1);
                                 return true;
                             }
                         }
@@ -132,7 +158,7 @@ namespace LichAm
         ConvertForm conv;
         readonly ClockHook hook;
         readonly System.Windows.Forms.Timer timer;
-        readonly ToolStripMenuItem miReplace, miAuto, miUpdate, miDoUpdate, miHotkey, miMoon;
+        readonly ToolStripMenuItem miReplace, miAuto, miUpdate, miDoUpdate, miHotkey, miMoon, miSync;
         readonly HotkeyWindow hotkey = new HotkeyWindow();
         readonly ToolStripSeparator sepDoUpdate;
         readonly System.Windows.Forms.Timer updateTimer = new System.Windows.Forms.Timer();
@@ -144,11 +170,14 @@ namespace LichAm
 
         public TrayApp(EventWaitHandle showSignal, bool showNow)
         {
+            KeepSync();
+            Weather.SetPlace(Settings.GetText("Place"));
             cal = new CalendarForm();
             IntPtr force = cal.Handle;   // tạo handle để BeginInvoke từ luồng khác
             cal.ConvertRequested += delegate { OpenConverter(cal.Selected); };
             cal.EventsRequested += delegate { OpenEvents(); };
-            cal.AddEventRequested += delegate(DateTime d) { EventsForm.Add(d); };
+            cal.AddEventRequested += delegate(DateTime? d) { AddEvent(d); };
+            cal.PlaceRequested += delegate { ChoosePlace(); };
             cal.UpdateRequested += delegate { AskUpdate(); };
 
             ContextMenuStrip menu = new ContextMenuStrip();
@@ -163,8 +192,9 @@ namespace LichAm
             sepDoUpdate = new ToolStripSeparator();
             sepDoUpdate.Visible = false;
             menu.Items.Add(sepDoUpdate);
-            menu.Items.Add("Mở lịch", null, delegate { cal.ShowNear(Rectangle.Empty); }).Font = new Font("Segoe UI Semibold", 9.5f);
+            menu.Items.Add("Mở lịch", null, delegate { if (!DialogOpen()) cal.ShowNear(Rectangle.Empty); }).Font = new Font("Segoe UI Semibold", 9.5f);
             menu.Items.Add("Đổi ngày âm ↔ dương...", null, delegate { OpenConverter(DateTime.Today); });
+            menu.Items.Add("Thêm sự kiện...", null, delegate { AddEvent(null); });
             menu.Items.Add("Sự kiện của tôi...", null, delegate { OpenEvents(); });
             menu.Items.Add(new ToolStripSeparator());
             miReplace = new ToolStripMenuItem("Thay lịch Windows khi bấm đồng hồ");
@@ -194,6 +224,12 @@ namespace LichAm
                 Settings.Set("RemindMoon", miMoon.Checked ? 1 : 0);
             };
             menu.Items.Add(miMoon);
+            miSync = new ToolStripMenuItem("Đồng bộ sự kiện qua OneDrive");
+            miSync.Checked = Settings.GetText("SyncDir").Length > 0;
+            miSync.Click += delegate { ToggleSync(); };
+            menu.Items.Add(miSync);
+            menu.Items.Add("Nơi xem thời tiết...", null, delegate { ChoosePlace(); });
+            menu.Items.Add("Cài đặt giờ Windows", null, delegate { try { System.Diagnostics.Process.Start("ms-settings:dateandtime"); } catch { } });
             miAuto = new ToolStripMenuItem("Chạy cùng Windows");
             miAuto.Checked = Settings.AutoStart;
             miAuto.Click += delegate
@@ -226,7 +262,7 @@ namespace LichAm
             hook.PopupBounds = delegate { return cal.ShownBounds; };
             hook.ClockClicked += delegate(Rectangle r) { cal.BeginInvoke((Action)delegate { Toggle(r, true); }); };
             hook.OutsideClick += delegate { cal.BeginInvoke((Action)delegate { if (!cal.MenuOpen) cal.HidePopup(); }); };
-            EventStore.Changed += delegate { Settings.Set("LastNotify", 0); cal.BeginInvoke((Action)CheckReminders); };
+            EventStore.Changed += delegate { Settings.Set("LastNotify", 0); notified = 0; cal.BeginInvoke((Action)CheckReminders); };
             tray.BalloonTipClicked += delegate
             {
                 if (balloonIsUpdate) AskUpdate();
@@ -238,7 +274,7 @@ namespace LichAm
 
             timer = new System.Windows.Forms.Timer();
             timer.Interval = 20000;
-            timer.Tick += delegate { UpdateIcon(false); TryPromote(); };
+            timer.Tick += delegate { UpdateIcon(false); TryPromote(); KeepSync(); if (DateTime.Now.Hour >= 7) CheckReminders(); };
             timer.Start();
             System.Windows.Forms.Timer first = new System.Windows.Forms.Timer();
             first.Interval = 3000;
@@ -256,7 +292,7 @@ namespace LichAm
                 while (true)
                 {
                     showSignal.WaitOne();
-                    try { cal.BeginInvoke((Action)delegate { cal.ShowNear(Rectangle.Empty); }); } catch { return; }
+                    try { cal.BeginInvoke((Action)delegate { if (!DialogOpen()) cal.ShowNear(Rectangle.Empty); }); } catch { return; }
                 }
             });
             t.IsBackground = true;
@@ -265,11 +301,71 @@ namespace LichAm
             if (showNow) cal.BeginInvoke((Action)delegate { cal.ShowNear(Rectangle.Empty); });
         }
 
+        // Đang mở hộp thêm sự kiện, chọn nơi... thì đưa hộp đó lên thay vì mở thêm: lúc này các cửa sổ khác của
+        // chương trình bị khoá, lịch có hiện ra cũng không bấm được.
+        static bool DialogOpen()
+        {
+            foreach (Form f in Application.OpenForms)
+                if (f.Modal && f.Visible) { f.Activate(); Native.ForceForeground(f.Handle); return true; }
+            return false;
+        }
+
+        void AddEvent(DateTime? on)
+        {
+            cal.HidePopup();
+            if (!DialogOpen()) EventsForm.Add(on);
+        }
+
+        // OneDrive chưa sẵn sàng lúc mở máy thì thử lại sau.
+        void KeepSync()
+        {
+            string dir = Settings.GetText("SyncDir");
+            if (dir.Length > 0 && !EventStore.Syncing) try { EventStore.SetSync(dir, false); } catch { }
+            EventStore.Refresh();
+        }
+
+        void ChoosePlace()
+        {
+            if (DialogOpen()) return;
+            cal.HidePopup();
+            using (PlaceDialog d = new PlaceDialog())
+            {
+                if (d.ShowDialog() != DialogResult.OK) return;
+                Settings.SetText("Place", d.Place);
+                Weather.SetPlace(d.Place);
+            }
+            cal.ShowNear(Rectangle.Empty);
+        }
+
+        void ToggleSync()
+        {
+            if (DialogOpen()) return;
+            try
+            {
+                if (miSync.Checked) { EventStore.SetSync(null, true); Settings.SetText("SyncDir", ""); miSync.Checked = false; return; }
+                string od = Settings.OneDriveDir;
+                if (od == null)
+                {
+                    MessageBox.Show("Chưa thấy thư mục OneDrive trên máy này. Đăng nhập OneDrive rồi bật lại.", "Lịch âm", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return;
+                }
+                string dir = System.IO.Path.Combine(od, "VN_LichAm");
+                EventStore.SetSync(dir, true);
+                Settings.SetText("SyncDir", dir);
+                miSync.Checked = true;
+                MessageBox.Show("Đã bật đồng bộ. Danh sách sự kiện nằm ở:\n" + dir + "\n\nSang máy kia, đăng nhập cùng tài khoản OneDrive rồi bật mục này một lần. " +
+                    "Sự kiện của hai máy được gộp lại, từ đó sửa ở máy nào máy kia cũng có.", "Lịch âm", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+            catch (Exception ex) { MessageBox.Show("Không đồng bộ được: " + ex.Message, "Lịch âm", MessageBoxButtons.OK, MessageBoxIcon.Warning); }
+        }
+
+        int notified;
         DateTime? balloonDate;
         EventsForm eventsForm;
 
         void OpenEvents()
         {
+            if (DialogOpen()) return;
             cal.HidePopup();
             if (eventsForm == null || eventsForm.IsDisposed) eventsForm = new EventsForm();
             eventsForm.Open();
@@ -280,7 +376,8 @@ namespace LichAm
         {
             DateTime today = DateTime.Today;
             int key = today.Year * 10000 + today.Month * 100 + today.Day;
-            if (Settings.Get("LastNotify", 0) == key) return;
+            if (notified == key || Settings.Get("LastNotify", 0) == key) return;
+            notified = key;   // không ghi được cấu hình thì vẫn chỉ nhắc một lần
             System.Collections.Generic.List<System.Collections.Generic.KeyValuePair<UserEvent, DateTime>> up = EventStore.Upcoming(today);
             Settings.Set("LastNotify", key);
             DateTime moonDate = today;
@@ -393,6 +490,7 @@ namespace LichAm
 
         void Toggle(Rectangle anchor, bool fromClock)
         {
+            if (DialogOpen()) return;
             bool really = cal.ReallyShown;
             Log.W("Toggle: clock=" + fromClock + " Visible=" + cal.Visible + " really=" + really + " tuLucDong=" + (DateTime.Now - cal.LastHidden).TotalMilliseconds);
             if (really) { cal.HidePopup(); return; }
@@ -404,6 +502,7 @@ namespace LichAm
 
         void OpenConverter(DateTime d)
         {
+            if (DialogOpen()) return;
             cal.HidePopup();
             if (conv == null)
             {
@@ -433,7 +532,6 @@ namespace LichAm
             if (tip.Length > 63) tip = tip.Substring(0, 63);
             tray.Text = tip;
             if (dayChanged && cal.Visible) cal.ShowNear(Rectangle.Empty);
-            if (dayChanged && !force) CheckReminders();
         }
 
         static Icon MakeIcon(LunarDate l, Theme th)
@@ -471,7 +569,8 @@ namespace LichAm
             MessageBox.Show("Lịch âm Việt Nam cho đồng hồ taskbar Windows 10/11.\n\n" +
                 "• Bấm vào đồng hồ hoặc icon khay để mở lịch.\n" +
                 "• Icon khay luôn hiện ngày âm hôm nay; mùng 1 và rằm có nền đỏ.\n" +
-                "• Bấm chuột phải vào một ngày để thêm sự kiện (ngày giỗ, sinh nhật...). Mỗi ngày app nhắc một lần các sự kiện sắp tới.\n" +
+                "• Bấm \"Thêm sự kiện\" để gõ ngày âm hoặc dương, hoặc bấm đúp vào một ngày trên lịch. Mỗi ngày app nhắc một lần các sự kiện sắp tới.\n" +
+                "• Bấm vào dòng thời tiết để xem biểu đồ 24 giờ và dự báo 7 ngày (dữ liệu Open-Meteo).\n" +
                 "• Gạch xanh dưới ô ngày: ngày hoàng đạo. Giờ tốt trong ngày hiện ở phần đầu lịch.\n" +
                 "• Phím " + HotkeyWindow.Name + " mở hoặc đóng lịch không cần chuột.\n" +
                 "• Trong lịch: lăn chuột hoặc PageUp/PageDown để đổi tháng, phím mũi tên để chọn ngày, Home về hôm nay.\n" +
