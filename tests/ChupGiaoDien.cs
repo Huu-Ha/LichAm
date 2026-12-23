@@ -120,8 +120,12 @@ static class ChupGiaoDien
         EventStore.Replace(null, UserEvent.FromLine("NAM2099|DUONG|20|12|3|Hạn nộp hồ sơ"));
         EventsForm ds = new EventsForm(); ds.Show(); Chup(ds, "10-danh-sach");
         ListView bang = Lay<ListView>(ds, "list"); string cat = "";
-        foreach (ListViewItem it in bang.Items) for (int i = 1; i < 4; i++)
-            if (TextRenderer.MeasureText(it.SubItems[i].Text, bang.Font, Size.Empty, TextFormatFlags.NoPadding).Width > bang.Columns[i].Width - 12) cat += " " + it.SubItems[i].Text;
+        for (int i = 1; i < 4; i++)
+        {
+            int co = bang.Columns[i].Width;
+            bang.AutoResizeColumn(i, ColumnHeaderAutoResizeStyle.ColumnContent);   // Windows tự tính bề rộng đủ cho chữ dài nhất
+            if (bang.Columns[i].Width > co) cat += " cột " + i + " cần " + bang.Columns[i].Width + ", có " + co;
+        }
         Ok(cat == "", "Danh sách sự kiện: cột ngày không bị cắt chữ" + cat); ds.Hide();
         PlaceDialog noi = new PlaceDialog(); noi.Show(); Chup(noi, "11-chon-noi"); Ok(noi.Place == "Thanh Hóa", "Hộp chọn nơi nhớ nơi đang dùng"); noi.Hide();
 
