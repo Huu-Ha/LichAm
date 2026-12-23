@@ -141,9 +141,14 @@ static class ChupGiaoDien
             foreach (FieldInfo f in typeof(CalendarForm).GetFields(Rieng))
                 if (f.FieldType == typeof(Font)) { Font cu = (Font)f.GetValue(c); f.SetValue(c, new Font(cu.FontFamily, cu.Size * k / goc, cu.Style)); }
             Dat(c, "sc", k);
-            int cao = 1080 - (int)(48 * k) - (int)(12 * k), muc = 0;
-            for (; muc <= 2; muc++) { Dat(c, "compact", muc); Goi(c, "BuildLayout"); if (c.Height <= cao) break; }
-            Ok(muc < 2, "Full HD " + k * 100 + "%: vừa màn hình, còn thời tiết (mức gọn " + muc + ", cao " + c.Height + "/" + cao + ")");
+            int cao = 1080 - (int)(48 * k) - (int)(12 * k), muc = 0, h = 0;
+            for (; muc <= 2; muc++)
+            {
+                Dat(c, "compact", muc); Goi(c, "BuildLayout");
+                h = Lay<int>(c, "yFooter") + (int)(42 * k);   // không dùng c.Height: Windows chặn cửa sổ theo cỡ màn hình đang chạy
+                if (h <= cao) break;
+            }
+            Ok(muc < 2, "Full HD " + k * 100 + "%: vừa màn hình, còn thời tiết (mức gọn " + muc + ", cao " + h + "/" + cao + ")");
             Font nho = Lay<Font>(c, "fSmall"), nut = Lay<Font>(c, "fBtn");
             string[,] chu = { { "rAdd", "Thêm sự kiện", "34" }, { "rEvents", "Danh sách", "12" }, { "rConvert", "Đổi âm ↔ dương", "12" }, { "rPlace", "Đổi nơi", "4" }, { "rBack", "Về lịch", "4" } };
             for (int i = 0; i < chu.GetLength(0); i++)
@@ -162,6 +167,8 @@ static class ChupGiaoDien
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out int pid);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string c, string t);
+    [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr h, Duyet f, IntPtr l);
     delegate bool Duyet(IntPtr h, IntPtr l);
     [DllImport("user32.dll")] static extern bool EnumWindows(Duyet f, IntPtr l);
 
@@ -196,6 +203,26 @@ static class ChupGiaoDien
     // Chạy đúng file exe phát hành, bấm vào đồng hồ thật trên thanh tác vụ.
     static void BamDongHo(string exe)
     {
+        IntPtr tb = FindWindow("Shell_TrayWnd", null);
+        Console.WriteLine("Thanh tác vụ: " + (tb != IntPtr.Zero ? "có" : "không") + ", explorer: " + System.Diagnostics.Process.GetProcessesByName("explorer").Length + ", trên cùng: " + TrenCung() + ", phiên tương tác: " + Environment.UserInteractive);
+        if (tb == IntPtr.Zero)
+        {
+            System.Diagnostics.Process.Start("explorer.exe");
+            for (int i = 0; i < 100 && (tb = FindWindow("Shell_TrayWnd", null)) == IntPtr.Zero; i++) Cho(200);
+            Console.WriteLine("Mở explorer: " + (tb != IntPtr.Zero ? "đã có thanh tác vụ" : "vẫn không có"));
+            Cho(5000);
+        }
+        if (tb != IntPtr.Zero)
+        {
+            EnumChildWindows(tb, delegate(IntPtr h, IntPtr l) { StringBuilder s = new StringBuilder(100); GetClassName(h, s, 100); Console.WriteLine("  con: " + s + " hiện=" + IsWindowVisible(h)); return true; }, IntPtr.Zero);
+            try
+            {
+                foreach (System.Windows.Automation.AutomationElement e in System.Windows.Automation.AutomationElement.FromHandle(tb).FindAll(System.Windows.Automation.TreeScope.Descendants,
+                    new System.Windows.Automation.PropertyCondition(System.Windows.Automation.AutomationElement.ControlTypeProperty, System.Windows.Automation.ControlType.Button)))
+                    Console.WriteLine("  nút: " + e.Current.ClassName + " | " + e.Current.Name.Replace("\n", " ") + " | " + e.Current.BoundingRectangle);
+            }
+            catch (Exception ex) { Console.WriteLine("  UIA: " + ex.Message); }
+        }
         ClockHook do_ = new ClockHook(); do_.Enabled = false; do_.Start();   // chỉ để dò vị trí đồng hồ
         for (int i = 0; i < 100 && do_.MainClock.IsEmpty; i++) Cho(200);
         Rectangle r = do_.MainClock; do_.Dispose();
