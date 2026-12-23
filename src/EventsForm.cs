@@ -295,7 +295,7 @@ namespace LichAm
             {
                 DateTime n = e.Next(today);
                 ListViewItem it = new ListViewItem(e.Name);
-                it.SubItems.Add(e.DateText);
+                it.SubItems.Add(e.DateText.Replace(" lịch", ""));   // cột hẹp, ghi "20/12/2027 dương" cho khỏi bị cắt
                 it.SubItems.Add(e.Remind > 0 ? e.Remind + " ngày" : "—");
                 it.SubItems.Add(n == UserEvent.Never ? "đã qua" : n.ToString("dd/MM/yyyy"));
                 it.Tag = e;

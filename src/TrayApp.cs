@@ -83,10 +83,10 @@ namespace LichAm
             }
         }
 
-        // Windows 11 giấu icon khay mới vào nhóm ẩn. Đưa icon của chính chương trình ra taskbar một lần.
+        // Windows 11 giấu icon khay mới vào nhóm ẩn: đưa icon của chính chương trình ra taskbar. Chỉ làm khi mục icon
+        // chưa có lựa chọn nào (Windows có lúc tạo lại mục này); người dùng đã tự ẩn hoặc hiện thì để nguyên.
         public static bool PromoteTrayIcon()
         {
-            if (Get("PromotedOnce", 0) == 1) return false;
             try
             {
                 using (RegistryKey root = Registry.CurrentUser.OpenSubKey(@"Control Panel\NotifyIconSettings"))
@@ -100,8 +100,8 @@ namespace LichAm
                             string path = k.GetValue("ExecutablePath") as string;
                             if (path != null && string.Equals(path, Application.ExecutablePath, StringComparison.OrdinalIgnoreCase))
                             {
+                                if (k.GetValue("IsPromoted") != null) return false;
                                 k.SetValue("IsPromoted", 1, RegistryValueKind.DWord);
-                                Set("PromotedOnce", 1);
                                 return true;
                             }
                         }

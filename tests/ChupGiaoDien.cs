@@ -117,7 +117,12 @@ static class ChupGiaoDien
         EventEditDialog d3 = new EventEditDialog(null, new DateTime(2098, 1, 8)); Lay<RadioButton>(d3, "duong").Checked = true;
         Ok(Lay<TextBox>(d3, "date").Text == "8/1/2098", "Đổi âm sang dương thì ngày đổi theo");
 
-        EventsForm ds = new EventsForm(); ds.Show(); Chup(ds, "10-danh-sach"); ds.Hide();
+        EventStore.Replace(null, UserEvent.FromLine("NAM2099|DUONG|20|12|3|Hạn nộp hồ sơ"));
+        EventsForm ds = new EventsForm(); ds.Show(); Chup(ds, "10-danh-sach");
+        ListView bang = Lay<ListView>(ds, "list"); string cat = "";
+        foreach (ListViewItem it in bang.Items) for (int i = 1; i < 4; i++)
+            if (TextRenderer.MeasureText(it.SubItems[i].Text, bang.Font, Size.Empty, TextFormatFlags.NoPadding).Width > bang.Columns[i].Width - 12) cat += " " + it.SubItems[i].Text;
+        Ok(cat == "", "Danh sách sự kiện: cột ngày không bị cắt chữ" + cat); ds.Hide();
         PlaceDialog noi = new PlaceDialog(); noi.Show(); Chup(noi, "11-chon-noi"); Ok(noi.Place == "Thanh Hóa", "Hộp chọn nơi nhớ nơi đang dùng"); noi.Hide();
 
         // Thời tiết thật. Máy không có mạng thì chỉ báo, không coi là lỗi chương trình.
