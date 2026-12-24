@@ -90,6 +90,13 @@ static class ChupGiaoDien
         for (int i = 1; i <= 2; i++) Goi(c, "OnMouseDown", new MouseEventArgs(MouseButtons.Left, i, o.X + 5, o.Y + 5, 0));
         Cho(100); Ok(lanXin == 1 && xin == ngay && !c.Visible, "Bấm đúp ô ngày: thêm đúng ngày đó, lịch đóng lại");
         c.ShowNear(Rectangle.Empty); Bam(c, "rAdd", 1); Cho(100); Ok(lanXin == 2 && xin == null, "Nút Thêm sự kiện: để trống ngày cho gõ");
+        c.ShowNear(Rectangle.Empty); Bam(c, "rNext", 1);
+        Ok(Lay<DateTime>(c, "selected") == DateTime.Today.AddMonths(1) && Lay<DateTime>(c, "viewMonth").Month == DateTime.Today.AddMonths(1).Month, "Mũi tên sang tháng sau: ngày chọn đi theo tháng");
+        Chup(c, "2b-thang-sau");
+        Bam(c, "rToday", 1); Ok(Lay<DateTime>(c, "selected") == DateTime.Today, "Nút Hôm nay ở khối đầu: về hôm nay");
+        Bam(c, "rPrev", 1); Bam(c, "rCard", 1); Ok(Lay<DateTime>(c, "selected") == DateTime.Today, "Bấm thẻ ngày: về hôm nay");
+        Bam(c, "rGio", 1); Ok(Lay<bool>(c, "gioOpen"), "Bấm dòng giờ tốt: xổ ra"); Chup(c, "2c-gio-tot-xo-ra");
+        Bam(c, "rGio", 1); Ok(!Lay<bool>(c, "gioOpen"), "Bấm lần nữa: thu gọn");
 
         foreach (int muc in new[] { 1, 2 })
         {
@@ -158,11 +165,13 @@ static class ChupGiaoDien
                 if (h <= cao) break;
             }
             Ok(muc < 2, "Full HD " + k * 100 + "%: vừa màn hình, còn thời tiết (mức gọn " + muc + ", cao " + h + "/" + cao + ")");
-            Font nho = Lay<Font>(c, "fSmall"), nut = Lay<Font>(c, "fBtn");
-            string[,] chu = { { "rAdd", "Thêm sự kiện", "34" }, { "rEvents", "Danh sách", "12" }, { "rConvert", "Đổi âm ↔ dương", "12" }, { "rPlace", "Đổi nơi", "4" }, { "rBack", "Về lịch", "4" } };
+            Font nho = Lay<Font>(c, "fSmall"), nut = Lay<Font>(c, "fBtn"), tieuDe = Lay<Font>(c, "fTitle");
+            string[,] chu = { { "rAdd", "Thêm sự kiện", "34" }, { "rEvents", "Danh sách", "12" }, { "rConvert", "Đổi âm ↔ dương", "12" }, { "rToday", "Hôm nay", "12" },
+                { "rPlace", "Đổi nơi", "4" }, { "rBack", "Về lịch", "4" }, { "rTitle", "Chủ Nhật, 28/12/2026", "0" } };
             for (int i = 0; i < chu.GetLength(0); i++)
             {
-                int can = TextRenderer.MeasureText(chu[i, 1], i < 3 ? nho : nut, Size.Empty, TextFormatFlags.NoPadding).Width, co = Lay<Rectangle>(c, chu[i, 0]).Width - (int)(int.Parse(chu[i, 2]) * k);
+                Font fo = i < 4 ? nho : i < 6 ? nut : tieuDe;
+                int can = TextRenderer.MeasureText(chu[i, 1], fo, Size.Empty, TextFormatFlags.NoPadding).Width, co = Lay<Rectangle>(c, chu[i, 0]).Width - (int)(int.Parse(chu[i, 2]) * k);
                 Ok(can <= co, "  chữ \"" + chu[i, 1] + "\" cần " + can + ", có " + co);
             }
             c.Dispose();
