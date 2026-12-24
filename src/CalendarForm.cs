@@ -31,7 +31,6 @@ namespace LichAm
         static readonly Color GoodColor = Color.FromArgb(40, 160, 70);
         string hover = "";
         int hoverCell = -1;
-        string monthSub = "";
         // Dòng "Sắp tới" tính một lần cho mỗi ngày đang chọn, không tính lại mỗi lần vẽ.
         DateTime upcomingFor = DateTime.MinValue;
         List<InfoRow> upcomingRows;
@@ -119,7 +118,7 @@ namespace LichAm
             pad = S(16);
             int w = S(372);
             bool wx = Weather.Place != Weather.Off && compact < 2;
-            infoRows = compact > 0 ? 2 : wx ? 3 : 4;
+            infoRows = compact > 0 ? 2 : 4;
             rCard = new Rectangle(pad, pad, S(78), S(78));
             yInfo = rCard.Bottom + S(10);
             ySep = yInfo + S(60) + infoRows * S(19) + S(2);   // mỗi ngày lễ, sự kiện một dòng
@@ -130,13 +129,14 @@ namespace LichAm
                 ySep = rWeather.Bottom + S(3);
             }
             else weatherView = false;
-            yMonth = ySep + S(10);
-            int bh = S(32);
-            rNext = new Rectangle(w - pad - bh, yMonth + S(2), bh, bh);
+            // Tiêu đề tháng chỉ một dòng, nút Hôm nay, < > nằm cùng dòng (ngày âm đã có ở đầu và trong từng ô)
+            yMonth = ySep + S(5);
+            int bh = S(28);
+            rNext = new Rectangle(w - pad - bh, yMonth, bh, bh);
             rPrev = new Rectangle(rNext.Left - bh - S(2), rNext.Top, bh, bh);
             rToday = new Rectangle(rPrev.Left - S(74), rNext.Top, S(70), bh);
-            rMonthTitle = new Rectangle(pad, yMonth, rToday.Left - pad, S(40));
-            yWeek = yMonth + S(46);
+            rMonthTitle = new Rectangle(pad, yMonth, rToday.Left - pad, bh);
+            yWeek = yMonth + S(32);
             yGrid = yWeek + S(26);
             cellW = (w - 2 * pad) / 7;
             cellH = S(compact > 0 ? 38 : 44);
@@ -147,7 +147,7 @@ namespace LichAm
             rAdd = new Rectangle(pad - S(6), yFooter, S(124), S(30));
             rEvents = new Rectangle(rAdd.Right + S(6), yFooter, S(90), S(30));
             rConvert = new Rectangle(w - pad - S(124) + S(6), yFooter, S(124), S(30));
-            rBack = new Rectangle(w - pad - S(78) + S(6), yMonth + S(2), S(78), bh);
+            rBack = new Rectangle(w - pad - S(78) + S(6), yMonth, S(78), bh);
             rPlace = new Rectangle(rBack.Left - S(76), rBack.Top, S(74), bh);
             int h = yFooter + S(30) + S(12);
             rUpdate = Rectangle.Empty;
@@ -202,14 +202,6 @@ namespace LichAm
                 cellEvent[i] = EventStore.On(d, cellLunar[i]).Count > 0;
                 cellGood[i] = Almanac.HoangDao(Lunar.JdFromDate(d), cellLunar[i]);
             }
-            LunarDate a = Lunar.FromSolar(viewMonth);
-            LunarDate b = Lunar.FromSolar(viewMonth.AddMonths(1).AddDays(-1));
-            string ta = a.Month + (a.Leap ? " nhuận" : "");
-            string tb = b.Month + (b.Leap ? " nhuận" : "");
-            if (a.Year == b.Year)
-                monthSub = "Âm lịch: tháng " + (ta == tb ? ta : ta + " – " + tb) + " năm " + Lunar.CanChiNam(a.Year);
-            else
-                monthSub = "Âm lịch: tháng " + ta + " " + Lunar.CanChiNam(a.Year) + " – tháng " + tb + " " + Lunar.CanChiNam(b.Year);
             Invalidate();
         }
 
@@ -395,8 +387,7 @@ namespace LichAm
             if (weatherView) { DrawWeatherView(g); return; }
 
             // Tiêu đề tháng
-            DrawText(g, "Tháng " + viewMonth.Month + ", " + viewMonth.Year, fMonth, new Rectangle(rMonthTitle.X, rMonthTitle.Y, rMonthTitle.Width, S(22)), th.Text, TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
-            DrawText(g, monthSub, fMonthSub, new Rectangle(rMonthTitle.X, rMonthTitle.Y + S(22), rMonthTitle.Width + S(80), S(18)), th.SubText, TextFormatFlags.Left | TextFormatFlags.EndEllipsis);
+            DrawText(g, "Tháng " + viewMonth.Month + ", " + viewMonth.Year, fMonth, rMonthTitle, th.Text, TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
             DrawButton(g, rToday, "Hôm nay", fBtn, "today");
             DrawButton(g, rPrev, "", fIcon, "prev");
             DrawButton(g, rNext, "", fIcon, "next");
@@ -513,18 +504,21 @@ namespace LichAm
         {
             WeatherData w = Weather.Data;
             int right = ClientSize.Width - pad;
-            DrawText(g, "24 giờ tới", fMonth, new Rectangle(pad, yMonth, rPlace.Left - pad, S(22)), th.Text, TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
+            string tieuDe = "24 giờ tới";
+            int tdw = TextRenderer.MeasureText(g, tieuDe, fMonth, new Size(rPlace.Left - pad, S(28)), TextFormatFlags.NoPadding).Width;
+            DrawText(g, tieuDe, fMonth, new Rectangle(pad, yMonth, rPlace.Left - pad, S(28)), th.Text, TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
             DrawButton(g, rPlace, "Đổi nơi", fBtn, "place");
             DrawButton(g, rBack, "Về lịch", fBtn, "back");
             if (w == null)
             {
-                DrawText(g, "Chưa tải được số liệu, đang chờ mạng...", fSmall, new Rectangle(pad, yMonth + S(48), right - pad, S(20)), th.SubText, TextFormatFlags.Left);
+                DrawText(g, "Chưa tải được số liệu, đang chờ mạng...", fSmall, new Rectangle(pad, yMonth + S(36), right - pad, S(20)), th.SubText, TextFormatFlags.Left);
                 return;
             }
             bool cu = (DateTime.Now - w.Fetched).TotalHours > 3;
-            DrawText(g, "Open-Meteo, lúc " + w.Fetched.ToString(cu ? "HH:mm dd/MM" : "HH:mm"), fMonthSub, new Rectangle(pad, yMonth + S(22), rPlace.Left - pad, S(18)), cu ? th.Holiday : th.SubText, TextFormatFlags.Left | TextFormatFlags.EndEllipsis);
+            int nx = pad + tdw + S(8);
+            DrawText(g, "Open-Meteo " + w.Fetched.ToString(cu ? "HH:mm dd/MM" : "HH:mm"), fMonthSub, new Rectangle(nx, yMonth + S(2), rPlace.Left - S(4) - nx, S(28)), cu ? th.Holiday : th.SubText, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
 
-            int bottom = yFooter - S(6), top = yMonth + S(48);
+            int bottom = yFooter - S(6), top = yMonth + S(36);
             int rowH = S(compact > 0 ? 19 : 22), days = 0;
             for (int i = 0; i < w.DayTime.Length; i++) if (w.DayTime[i] >= DateTime.Today) days++;
             int yDays = bottom - days * rowH;
