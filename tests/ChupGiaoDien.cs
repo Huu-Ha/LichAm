@@ -93,8 +93,8 @@ static class ChupGiaoDien
         c.ShowNear(Rectangle.Empty); Bam(c, "rNext", 1);
         Ok(Lay<DateTime>(c, "selected") == DateTime.Today.AddMonths(1) && Lay<DateTime>(c, "viewMonth").Month == DateTime.Today.AddMonths(1).Month, "Mũi tên sang tháng sau: ngày chọn đi theo tháng");
         Chup(c, "2b-thang-sau");
-        Bam(c, "rToday", 1); Ok(Lay<DateTime>(c, "selected") == DateTime.Today, "Nút Hôm nay ở khối đầu: về hôm nay");
-        Bam(c, "rPrev", 1); Bam(c, "rCard", 1); Ok(Lay<DateTime>(c, "selected") == DateTime.Today, "Bấm thẻ ngày: về hôm nay");
+        Bam(c, "rCard", 1); Ok(Lay<DateTime>(c, "selected") == DateTime.Today, "Bấm thẻ ngày (Về hôm nay): về hôm nay");
+        Bam(c, "rPrev", 1); Ok(Lay<DateTime>(c, "selected") == DateTime.Today.AddMonths(-1), "Mũi tên về tháng trước");
         Bam(c, "rGio", 1); Ok(Lay<bool>(c, "gioOpen"), "Bấm dòng giờ tốt: xổ ra"); Chup(c, "2c-gio-tot-xo-ra");
         Bam(c, "rGio", 1); Ok(!Lay<bool>(c, "gioOpen"), "Bấm lần nữa: thu gọn");
 
@@ -166,18 +166,17 @@ static class ChupGiaoDien
             }
             Ok(muc < 2, "Full HD " + k * 100 + "%: vừa màn hình, còn thời tiết (mức gọn " + muc + ", cao " + h + "/" + cao + ")");
             Font nho = Lay<Font>(c, "fSmall"), nut = Lay<Font>(c, "fBtn"), tieuDe = Lay<Font>(c, "fTitle");
-            string[,] chu = { { "rAdd", "Thêm sự kiện", "34" }, { "rEvents", "Danh sách", "12" }, { "rConvert", "Đổi âm ↔ dương", "12" }, { "rToday", "Hôm nay", "12" },
+            string[,] chu = { { "rAdd", "Thêm sự kiện", "34" }, { "rEvents", "Danh sách", "12" }, { "rConvert", "Đổi âm ↔ dương", "12" },
                 { "rPlace", "Đổi nơi", "4" }, { "rBack", "Về lịch", "4" }, { "rTitle", "Chủ Nhật, 28/12/2026", "0" } };
             for (int i = 0; i < chu.GetLength(0); i++)
             {
-                Font fo = i < 4 ? nho : i < 6 ? nut : tieuDe;
+                Font fo = i < 3 ? nho : i < 5 ? nut : tieuDe;
                 int can = TextRenderer.MeasureText(chu[i, 1], fo, Size.Empty, TextFormatFlags.NoPadding).Width, co = Lay<Rectangle>(c, chu[i, 0]).Width - (int)(int.Parse(chu[i, 2]) * k);
                 Ok(can <= co, "  chữ \"" + chu[i, 1] + "\" cần " + can + ", có " + co);
             }
-            // Dòng can chi dài vẫn vừa khi cuối dòng có nút Hôm nay
-            string cc = "Ngày Nhâm Thìn · Tháng Canh Thân";
-            int canCc = TextRenderer.MeasureText(cc, nho, Size.Empty, TextFormatFlags.NoPadding).Width, coCc = Lay<Rectangle>(c, "rToday").Left - Lay<Rectangle>(c, "rTitle").Left;
-            Ok(canCc <= coCc, "  chữ \"" + cc + "\" cần " + canCc + ", có " + coCc);
+            // Đang xem ngày khác thì thẻ ngày ghi "Về hôm nay"
+            int canVe = TextRenderer.MeasureText("Về hôm nay", Lay<Font>(c, "fCellLunar"), Size.Empty, TextFormatFlags.NoPadding).Width, coVe = Lay<Rectangle>(c, "rCard").Width - (int)(8 * k);
+            Ok(canVe <= coVe, "  chữ \"Về hôm nay\" cần " + canVe + ", có " + coVe);
             c.Dispose();
         }
     }

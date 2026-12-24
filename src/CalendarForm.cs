@@ -22,7 +22,7 @@ namespace LichAm
         readonly bool[] cellEvent = new bool[42];
         readonly bool[] cellGood = new bool[42];
         readonly Rectangle[] cellRect = new Rectangle[42];
-        Rectangle rCard, rPrev, rNext, rToday, rConvert, rEvents, rAdd, rTitle, rGio, rUpdate, rWeather, rBack, rPlace;
+        Rectangle rCard, rPrev, rNext, rConvert, rEvents, rAdd, rTitle, rGio, rUpdate, rWeather, rBack, rPlace;
         int pad, yInfo, ySep, yMonth, yWeek, yGrid, cellW, cellH, yLegend, yFooter;
         ContextMenuStrip cellMenu;
         DateTime menuDate;
@@ -136,12 +136,11 @@ namespace LichAm
             bool wx = Weather.Place != Weather.Off && compact < 2;
             infoRows = compact > 0 ? 4 : 7;
             rCard = new Rectangle(pad, pad, S(78), S(78));
-            // Mũi tên đổi tháng ở góc trên phải, cạnh dòng thứ ngày. "Hôm nay" ở cuối dòng can chi, chỉ hiện khi đang xem ngày khác.
+            // Mũi tên đổi tháng ở góc trên phải, cạnh dòng thứ ngày. Bấm thẻ ngày lớn để về hôm nay.
             int tx = rCard.Right + S(14);
             rNext = new Rectangle(w - pad - S(26) + S(4), rCard.Y, S(26), S(26));
             rPrev = new Rectangle(rNext.Left - S(28), rNext.Top, S(26), S(26));
             rTitle = new Rectangle(tx, rCard.Y + S(2), rPrev.Left - S(4) - tx, S(24));
-            rToday = new Rectangle(w - pad - S(72) + S(6), rCard.Y + S(50), S(72), S(24));
             yInfo = rCard.Bottom + S(10);
             rGio = new Rectangle(pad - S(6), yInfo + S(21), w - 2 * pad + S(12), S(19));
             ySep = yInfo + S(22) + infoRows * S(19) + S(3);   // giờ tốt và mỗi ngày lễ, sự kiện một dòng
@@ -350,6 +349,7 @@ namespace LichAm
             int jd = Lunar.JdFromDate(selected);
 
             // Thẻ màu chuyển nhẹ từ trên xuống; rê chuột thì sáng lên (bấm thẻ: về hôm nay)
+            bool khacNgay = selected != DateTime.Today && !weatherView;
             Color c0 = hover == "today" && !weatherView ? Blend(th.Accent, th.AccentText, 0.15) : th.Accent;
             using (GraphicsPath p = Theme.RoundRect(rCard, S(8)))
             using (LinearGradientBrush br = new LinearGradientBrush(Rectangle.Inflate(rCard, 0, 1), Blend(c0, Color.White, 0.14), Blend(c0, Color.Black, 0.08), 90f))
@@ -358,11 +358,10 @@ namespace LichAm
             DrawText(g, selected.Day.ToString(), fBig, rNum, th.AccentText, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
             Rectangle rMon = new Rectangle(rCard.X, rCard.Bottom - S(31), rCard.Width, S(15));
             DrawText(g, "Tháng " + selected.Month, fCardSmall, rMon, th.AccentText, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
-            string amThe = sl.Day + "/" + sl.Month + (sl.Leap ? "N" : "") + " âm";
+            string amThe = khacNgay ? "Về hôm nay" : sl.Day + "/" + sl.Month + (sl.Leap ? "N" : "") + " âm";   // đang xem ngày khác: thẻ thành nút về hôm nay
             DrawText(g, amThe, fCellLunar, new Rectangle(rCard.X, rCard.Bottom - S(17), rCard.Width, S(13)), Blend(th.AccentText, th.Accent, 0.25), TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
 
             int tx = rTitle.X, tw = ClientSize.Width - tx - pad;
-            bool khacNgay = selected != DateTime.Today && !weatherView;
             DrawText(g, ThuDai[(int)selected.DayOfWeek] + ", " + selected.ToString("dd/MM/yyyy"), fTitle, rTitle, th.Text, TextFormatFlags.Left | TextFormatFlags.EndEllipsis);
             if (!weatherView)
             {
@@ -371,8 +370,7 @@ namespace LichAm
             }
             DrawText(g, MoTaNgayAm(sl), fLunar, new Rectangle(tx, rCard.Y + S(28), tw, S(22)), th.Accent, TextFormatFlags.Left | TextFormatFlags.EndEllipsis);
             string cc = "Ngày " + Lunar.CanChiNgay(jd) + " · Tháng " + Lunar.CanChiThang(sl.Month, sl.Year);
-            DrawText(g, cc, fSmall, new Rectangle(tx, rCard.Y + S(52), (khacNgay ? rToday.Left : tx + tw) - tx, S(20)), th.SubText, TextFormatFlags.Left | TextFormatFlags.EndEllipsis);
-            if (khacNgay) DrawLink(g, rToday, "", "Hôm nay", "today", th.Accent, TextFormatFlags.Right);
+            DrawText(g, cc, fSmall, new Rectangle(tx, rCard.Y + S(52), tw, S(20)), th.SubText, TextFormatFlags.Left | TextFormatFlags.EndEllipsis);
 
             // Ngày hoàng đạo/hắc đạo và tiết khí
             int iw = ClientSize.Width - 2 * pad;
@@ -760,7 +758,7 @@ namespace LichAm
             {
                 if (rPrev.Contains(p)) return "prev";
                 if (rNext.Contains(p)) return "next";
-                if (rCard.Contains(p) || selected != DateTime.Today && rToday.Contains(p)) return "today";
+                if (rCard.Contains(p)) return "today";
                 if (GioRect().Contains(p)) return "gio";
             }
             if (rWeather.Contains(p)) return "weather";
