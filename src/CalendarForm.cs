@@ -36,6 +36,7 @@ namespace LichAm
         List<InfoRow> upcomingRows;
         int infoRows = 7;         // số dòng dưới dòng hoàng đạo: giờ tốt (thu gọn 1 dòng, xổ ra 2 dòng) và ngày lễ, sự kiện
         bool gioOpen;             // giờ tốt đang xổ ra đủ
+        int motif;                // hình rất mờ sau lưới ngày theo mùa lễ của tháng đang xem: 0 không, 1 Tết (cành mai), 2 Trung thu (trăng), 3 Giáng sinh (cây thông)
         int compact;              // màn hình thấp. 1: bớt dòng, ô ngày thấp hơn; 2: bỏ cả thời tiết
         DateTime toggledAt = DateTime.MinValue;
         bool weatherView;         // đang xem biểu đồ thời tiết ở chỗ lưới ngày
@@ -72,18 +73,18 @@ namespace LichAm
             SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
 
             using (Graphics g = CreateGraphics()) sc = g.DpiX / 96f;
-            fBig = new Font("Segoe UI Semibold", 26f);
-            fCardSmall = new Font("Segoe UI", 8.5f);
-            fTitle = new Font("Segoe UI Semibold", 11.5f);
-            fLunar = new Font("Segoe UI Semibold", 10f);
-            fSmall = new Font("Segoe UI", 9f);
-            fMonth = new Font("Segoe UI Semibold", 11.5f);
-            fMonthSub = new Font("Segoe UI", 8.5f);
-            fWeek = new Font("Segoe UI Semibold", 8.5f);
-            fCellNum = new Font("Segoe UI", 11f);
-            fCellLunar = new Font("Segoe UI", 7.5f);
-            fBtn = new Font("Segoe UI", 9f);
-            fDegree = new Font("Segoe UI Semibold", 17f);
+            fBig = Phong("Display Semibold", 26f);
+            fCardSmall = Phong("Text", 8.5f);
+            fTitle = Phong("Text Semibold", 11.5f);
+            fLunar = Phong("Text Semibold", 10f);
+            fSmall = Phong("Text", 9f);
+            fMonth = Phong("Text Semibold", 11.5f);
+            fMonthSub = Phong("Text", 8.5f);
+            fWeek = Phong("Text Semibold", 8.5f);
+            fCellNum = Phong("Text", 11f);
+            fCellLunar = Phong("Small", 7.5f);
+            fBtn = Phong("Text", 9f);
+            fDegree = Phong("Display Semibold", 17f);
             fIcon = new Font("Segoe MDL2 Assets", 9f);
 
             BuildLayout();
@@ -113,6 +114,20 @@ namespace LichAm
         public bool MenuOpen { get { return cellMenu != null && cellMenu.Visible; } }
 
         int S(float v) { return (int)Math.Round(v * sc); }
+
+        // Windows 11 có Segoe UI Variable (nét hơn ở cỡ nhỏ), Windows 10 dùng Segoe UI như cũ.
+        static HashSet<string> phongCo;
+        static Font Phong(string kieu, float co)
+        {
+            if (phongCo == null)
+            {
+                phongCo = new HashSet<string>();
+                try { foreach (FontFamily ff in FontFamily.Families) phongCo.Add(ff.Name); } catch { }
+            }
+            string ten = "Segoe UI Variable " + kieu;
+            if (phongCo.Contains(ten)) return new Font(ten, co);
+            return new Font(kieu.EndsWith("Semibold") ? "Segoe UI Semibold" : "Segoe UI", co);
+        }
 
         void BuildLayout()
         {
@@ -207,6 +222,15 @@ namespace LichAm
                 cellEvent[i] = EventStore.On(d, cellLunar[i]).Count > 0;
                 cellGood[i] = Almanac.HoangDao(Lunar.JdFromDate(d), cellLunar[i]);
             }
+            motif = 0;
+            for (int i = 0; i < 42; i++)
+            {
+                LunarDate l = cellLunar[i];
+                if (cellDate[i].Month != viewMonth.Month || l.Leap) continue;
+                if (l.Month == 1 && l.Day <= 15 || l.Month == 12 && l.Day >= 23) { motif = 1; break; }
+                if (l.Month == 8 && l.Day == 15) motif = 2;
+            }
+            if (motif == 0 && viewMonth.Month == 12) motif = 3;
             Invalidate();
         }
 
@@ -325,12 +349,17 @@ namespace LichAm
             LunarDate sl = Lunar.FromSolar(selected);
             int jd = Lunar.JdFromDate(selected);
 
-            // Thẻ ngày dương đang chọn
-            FillRound(g, rCard, S(8), hover == "today" && !weatherView ? Blend(th.Accent, th.AccentText, 0.15) : th.Accent);   // bấm thẻ ngày: về hôm nay
-            Rectangle rNum = new Rectangle(rCard.X, rCard.Y + S(6), rCard.Width, S(48));
+            // Thẻ màu chuyển nhẹ từ trên xuống; rê chuột thì sáng lên (bấm thẻ: về hôm nay)
+            Color c0 = hover == "today" && !weatherView ? Blend(th.Accent, th.AccentText, 0.15) : th.Accent;
+            using (GraphicsPath p = Theme.RoundRect(rCard, S(8)))
+            using (LinearGradientBrush br = new LinearGradientBrush(Rectangle.Inflate(rCard, 0, 1), Blend(c0, Color.White, 0.14), Blend(c0, Color.Black, 0.08), 90f))
+                g.FillPath(br, p);
+            Rectangle rNum = new Rectangle(rCard.X, rCard.Y + S(2), rCard.Width, S(46));
             DrawText(g, selected.Day.ToString(), fBig, rNum, th.AccentText, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
-            Rectangle rMon = new Rectangle(rCard.X, rCard.Bottom - S(24), rCard.Width, S(18));
+            Rectangle rMon = new Rectangle(rCard.X, rCard.Bottom - S(31), rCard.Width, S(15));
             DrawText(g, "Tháng " + selected.Month, fCardSmall, rMon, th.AccentText, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+            string amThe = sl.Day + "/" + sl.Month + (sl.Leap ? "N" : "") + " âm";
+            DrawText(g, amThe, fCellLunar, new Rectangle(rCard.X, rCard.Bottom - S(17), rCard.Width, S(13)), Blend(th.AccentText, th.Accent, 0.25), TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
 
             int tx = rTitle.X, tw = ClientSize.Width - tx - pad;
             bool khacNgay = selected != DateTime.Today && !weatherView;
@@ -393,7 +422,7 @@ namespace LichAm
                 int kw = khi.Length > 0 ? TextRenderer.MeasureText(g, khi, fSmall, new Size(iw, S(19)), TextFormatFlags.NoPadding).Width + S(8) : 0;
                 DrawText(g, r.Date.ToString("dd/MM"), fSmall, new Rectangle(xDate, ly, S(40), S(19)), th.SubText, TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
                 DrawText(g, r.Name, r.Today ? fLunar : fSmall, new Rectangle(xName, ly, line.Right - xName - kw, S(19)), th.Text, TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
-                if (khi.Length > 0) DrawText(g, khi, fSmall, new Rectangle(line.Right - kw, ly, kw, S(19)), th.SubText, TextFormatFlags.Right | TextFormatFlags.VerticalCenter);
+                if (khi.Length > 0) DrawText(g, khi, fSmall, new Rectangle(line.Right - kw, ly, kw, S(19)), n >= 0 && n <= 7 ? th.Accent : th.SubText, TextFormatFlags.Right | TextFormatFlags.VerticalCenter);   // trong 7 ngày: màu nhấn
                 ly += S(19);
             }
 
@@ -409,6 +438,8 @@ namespace LichAm
                 Rectangle r = new Rectangle(pad + c * cellW, yWeek, cellW, S(20));
                 DrawText(g, ThuNgan[c], fWeek, r, c == 6 ? th.Sunday : th.SubText, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
             }
+
+            DrawMotif(g);
 
             // Lưới ngày
             for (int i = 0; i < 42; i++)
@@ -431,6 +462,7 @@ namespace LichAm
                     cn = (d.DayOfWeek == DayOfWeek.Sunday || cellOff[i]) ? th.Sunday : th.Text;
                     cl = (l.Day == 1 || l.Day == 15) ? th.LunarFirst : th.SubText;
                     if (other) { cn = Blend(cn, th.Back, 0.55); cl = Blend(cl, th.Back, 0.55); }
+                    else if (d < today) { cn = Blend(cn, th.Back, 0.3); cl = Blend(cl, th.Back, 0.25); }   // ngày đã qua nhạt đi
                 }
                 DrawText(g, d.Day.ToString(), fCellNum, new Rectangle(r.X, r.Y + S(compact > 0 ? 1 : 4), r.Width, S(compact > 0 ? 20 : 22)), cn, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
                 string ls = l.Day == 1 ? l.Day + "/" + l.Month + (l.Leap ? "N" : "") : l.Day.ToString();
@@ -463,6 +495,78 @@ namespace LichAm
             lx = DrawLegend(g, lx, th.Holiday, "Ngày lễ", false);
             lx = DrawLegend(g, lx, EventColor, "Sự kiện của bạn", false);
             DrawLegend(g, lx, GoodColor, "Hoàng đạo", true);
+        }
+
+        // Hình rất mờ ở góc dưới phải lưới ngày, vẽ bằng nét (không dùng ảnh) nên không nặng máy.
+        void DrawMotif(Graphics g)
+        {
+            if (motif == 0) return;
+            int a = th.Dark ? 40 : 30;
+            float m = S(150), x = pad + 7 * cellW - m, y = yGrid + 6 * cellH - m;
+            Color vang = Color.FromArgb(a, 235, 170, 0), nau = Color.FromArgb(a, 130, 80, 40), xanh = Color.FromArgb(a, 40, 150, 70), do_ = Color.FromArgb(a, 210, 50, 50);
+            if (motif == 1)
+            {
+                // Cành mai: một nhánh cong, hoa năm cánh dọc theo nhánh
+                PointF p0 = new PointF(x + m * 0.02f, y + m * 0.98f), p1 = new PointF(x + m * 0.35f, y + m * 0.55f), p2 = new PointF(x + m * 0.6f, y + m * 0.45f), p3 = new PointF(x + m * 0.98f, y + m * 0.08f);
+                using (Pen pen = new Pen(nau, S(4))) { pen.StartCap = pen.EndCap = LineCap.Round; g.DrawBezier(pen, p0, p1, p2, p3); }
+                float[] tt = { 0.3f, 0.52f, 0.7f, 0.86f, 0.97f };
+                float[] rr = { 12, 10, 13, 9, 7 };
+                for (int i = 0; i < tt.Length; i++)
+                {
+                    float t = tt[i], u = 1 - t;
+                    float cx = u * u * u * p0.X + 3 * u * u * t * p1.X + 3 * u * t * t * p2.X + t * t * t * p3.X;
+                    float cy = u * u * u * p0.Y + 3 * u * u * t * p1.Y + 3 * u * t * t * p2.Y + t * t * t * p3.Y;
+                    float r = S(rr[i]);
+                    using (SolidBrush b = new SolidBrush(vang))
+                        for (int k = 0; k < 5; k++)
+                        {
+                            double goc = (k * 72 + i * 20) * Math.PI / 180;
+                            float px = cx + (float)Math.Cos(goc) * r * 0.55f, py = cy + (float)Math.Sin(goc) * r * 0.55f;
+                            g.FillEllipse(b, px - r * 0.5f, py - r * 0.5f, r, r);
+                        }
+                    using (SolidBrush b = new SolidBrush(nau)) g.FillEllipse(b, cx - r * 0.2f, cy - r * 0.2f, r * 0.4f, r * 0.4f);
+                }
+            }
+            else if (motif == 2)
+            {
+                // Trăng rằm và vài gợn mây
+                float d = m * 0.62f;
+                using (SolidBrush b = new SolidBrush(vang)) g.FillEllipse(b, x + m - d - m * 0.05f, y + m * 0.08f, d, d);
+                using (SolidBrush b = new SolidBrush(Color.FromArgb(a, 150, 150, 160)))
+                {
+                    g.FillEllipse(b, x + m * 0.15f, y + m * 0.62f, m * 0.35f, m * 0.16f);
+                    g.FillEllipse(b, x + m * 0.32f, y + m * 0.56f, m * 0.3f, m * 0.2f);
+                    g.FillEllipse(b, x + m * 0.45f, y + m * 0.64f, m * 0.32f, m * 0.14f);
+                }
+            }
+            else
+            {
+                // Cây thông có ngôi sao
+                float cx = x + m * 0.5f;
+                using (SolidBrush b = new SolidBrush(nau)) g.FillRectangle(b, cx - m * 0.05f, y + m * 0.84f, m * 0.1f, m * 0.14f);
+                using (SolidBrush b = new SolidBrush(xanh))
+                    for (int k = 0; k < 3; k++)
+                    {
+                        float top = y + m * (0.12f + k * 0.2f), w = m * (0.22f + k * 0.12f), h = m * 0.34f;
+                        g.FillPolygon(b, new[] { new PointF(cx, top), new PointF(cx - w, top + h), new PointF(cx + w, top + h) });
+                    }
+                using (SolidBrush b = new SolidBrush(do_))
+                {
+                    g.FillEllipse(b, cx - m * 0.16f, y + m * 0.5f, S(7), S(7));
+                    g.FillEllipse(b, cx + m * 0.12f, y + m * 0.7f, S(7), S(7));
+                }
+                using (SolidBrush b = new SolidBrush(vang))
+                {
+                    PointF[] sao = new PointF[10];
+                    for (int k = 0; k < 10; k++)
+                    {
+                        double goc = (-90 + k * 36) * Math.PI / 180;
+                        float r = k % 2 == 0 ? m * 0.08f : m * 0.035f;
+                        sao[k] = new PointF(cx + (float)Math.Cos(goc) * r, y + m * 0.1f + (float)Math.Sin(goc) * r);
+                    }
+                    g.FillPolygon(b, sao);
+                }
+            }
         }
 
         void DrawFooter(Graphics g)

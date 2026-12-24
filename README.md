@@ -17,6 +17,7 @@ Lịch âm thay cho khay lịch của Windows 10 và Windows 11. Bấm vào đ�
 - Mũi tên ‹ › ở góc trên phải để đổi tháng, ngày đang chọn đổi theo nên phần đầu luôn cho biết đang xem tháng nào. Đang xem ngày khác thì cuối dòng can chi có nút "Hôm nay"; bấm vào ô ngày lớn bên trái cũng về hôm nay.
 - Dòng thời tiết hiện tại có hình vẽ, nhiệt độ, độ ẩm, khả năng mưa. Bấm vào để xem biểu đồ 24 giờ tới và dự báo 7 ngày. Lần đầu bấm để chọn nơi. Số liệu của [Open-Meteo](https://open-meteo.com) (CC BY 4.0). Không cần thì chọn "Không hiện thời tiết" ở mục "Nơi xem thời tiết" trong menu chuột phải.
 - Dưới giờ tốt là tối đa 6 dòng (giờ tốt xổ ra thì 5), mỗi ngày lễ hoặc sự kiện một dòng, xếp từ gần đến xa: của ngày đang chọn, các ngày trong 45 ngày tới, và Tết. Mỗi dòng có ngày và còn bao nhiêu ngày. Màn hình thấp thì ít dòng hơn.
+- Tháng có Tết, Trung thu hay Giáng sinh thì sau lưới ngày có hình rất mờ (cành mai, trăng, cây thông). Ngày đã qua chữ nhạt hơn. Ngày lễ, sự kiện trong 7 ngày tới ghi số ngày bằng màu nhấn.
 - Ô ngày có gạch xanh lá là ngày hoàng đạo, chấm cam là ngày lễ, chấm xanh dương là sự kiện bạn tự thêm.
 - Lăn chuột hoặc bấm PageUp, PageDown để đổi tháng, phím mũi tên để chọn ngày, Home để về hôm nay.
 - Màu lịch theo chế độ sáng, tối và màu nhấn của Windows.
