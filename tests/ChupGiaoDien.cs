@@ -174,6 +174,10 @@ static class ChupGiaoDien
                 int can = TextRenderer.MeasureText(chu[i, 1], fo, Size.Empty, TextFormatFlags.NoPadding).Width, co = Lay<Rectangle>(c, chu[i, 0]).Width - (int)(int.Parse(chu[i, 2]) * k);
                 Ok(can <= co, "  chữ \"" + chu[i, 1] + "\" cần " + can + ", có " + co);
             }
+            // Dòng can chi dài vẫn vừa khi cuối dòng có nút Hôm nay
+            string cc = "Ngày Nhâm Thìn · Tháng Canh Thân";
+            int canCc = TextRenderer.MeasureText(cc, nho, Size.Empty, TextFormatFlags.NoPadding).Width, coCc = Lay<Rectangle>(c, "rToday").Left - Lay<Rectangle>(c, "rTitle").Left;
+            Ok(canCc <= coCc, "  chữ \"" + cc + "\" cần " + canCc + ", có " + coCc);
             c.Dispose();
         }
     }

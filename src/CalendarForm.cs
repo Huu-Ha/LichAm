@@ -141,7 +141,7 @@ namespace LichAm
             rNext = new Rectangle(w - pad - S(26) + S(4), rCard.Y, S(26), S(26));
             rPrev = new Rectangle(rNext.Left - S(28), rNext.Top, S(26), S(26));
             rTitle = new Rectangle(tx, rCard.Y + S(2), rPrev.Left - S(4) - tx, S(24));
-            rToday = new Rectangle(w - pad - S(60) + S(6), rCard.Y + S(50), S(60), S(24));
+            rToday = new Rectangle(w - pad - S(72) + S(6), rCard.Y + S(50), S(72), S(24));
             yInfo = rCard.Bottom + S(10);
             rGio = new Rectangle(pad - S(6), yInfo + S(21), w - 2 * pad + S(12), S(19));
             ySep = yInfo + S(22) + infoRows * S(19) + S(3);   // giờ tốt và mỗi ngày lễ, sự kiện một dòng
