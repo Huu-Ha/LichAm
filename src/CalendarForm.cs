@@ -22,7 +22,7 @@ namespace LichAm
         readonly bool[] cellEvent = new bool[42];
         readonly bool[] cellGood = new bool[42];
         readonly Rectangle[] cellRect = new Rectangle[42];
-        Rectangle rCard, rPrev, rNext, rConvert, rEvents, rAdd, rTitle, rGio, rUpdate, rWeather, rBack, rPlace;
+        Rectangle rCard, rPrev, rNext, rToday, rConvert, rEvents, rAdd, rTitle, rGio, rUpdate, rWeather, rBack, rPlace;
         int pad, yInfo, ySep, yMonth, yWeek, yGrid, cellW, cellH, yLegend, yFooter;
         ContextMenuStrip cellMenu;
         DateTime menuDate;
@@ -136,7 +136,7 @@ namespace LichAm
             bool wx = Weather.Place != Weather.Off && compact < 2;
             infoRows = compact > 0 ? 4 : 7;
             rCard = new Rectangle(pad, pad, S(78), S(78));
-            // Mũi tên đổi tháng ở góc trên phải, cạnh dòng thứ ngày. Bấm thẻ ngày lớn để về hôm nay.
+            // Mũi tên đổi tháng ở góc trên phải, cạnh dòng thứ ngày. Bấm thẻ ngày lớn cũng về hôm nay.
             int tx = rCard.Right + S(14);
             rNext = new Rectangle(w - pad - S(26) + S(4), rCard.Y, S(26), S(26));
             rPrev = new Rectangle(rNext.Left - S(28), rNext.Top, S(26), S(26));
@@ -163,6 +163,7 @@ namespace LichAm
                 cellRect[i] = new Rectangle(pad + (i % 7) * cellW, yGrid + (i / 7) * cellH, cellW, cellH);
             yLegend = yGrid + 6 * cellH + S(6);
             yFooter = yLegend + S(24);
+            rToday = new Rectangle(w - pad - S(72), yLegend - S(3), S(72), S(24));   // cuối dòng chú thích, luôn hiện
             rAdd = new Rectangle(pad - S(6), yFooter, S(124), S(30));
             rEvents = new Rectangle(rAdd.Right + S(6), yFooter, S(90), S(30));
             rConvert = new Rectangle(w - pad - S(124) + S(6), yFooter, S(124), S(30));
@@ -349,7 +350,6 @@ namespace LichAm
             int jd = Lunar.JdFromDate(selected);
 
             // Thẻ màu chuyển nhẹ từ trên xuống; rê chuột thì sáng lên (bấm thẻ: về hôm nay)
-            bool khacNgay = selected != DateTime.Today && !weatherView;
             Color c0 = hover == "today" && !weatherView ? Blend(th.Accent, th.AccentText, 0.15) : th.Accent;
             using (GraphicsPath p = Theme.RoundRect(rCard, S(8)))
             using (LinearGradientBrush br = new LinearGradientBrush(Rectangle.Inflate(rCard, 0, 1), Blend(c0, Color.White, 0.14), Blend(c0, Color.Black, 0.08), 90f))
@@ -358,7 +358,7 @@ namespace LichAm
             DrawText(g, selected.Day.ToString(), fBig, rNum, th.AccentText, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
             Rectangle rMon = new Rectangle(rCard.X, rCard.Bottom - S(31), rCard.Width, S(15));
             DrawText(g, "Tháng " + selected.Month, fCardSmall, rMon, th.AccentText, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
-            string amThe = khacNgay ? "Về hôm nay" : sl.Day + "/" + sl.Month + (sl.Leap ? "N" : "") + " âm";   // đang xem ngày khác: thẻ thành nút về hôm nay
+            string amThe = sl.Day + "/" + sl.Month + (sl.Leap ? "N" : "") + " âm";
             DrawText(g, amThe, fCellLunar, new Rectangle(rCard.X, rCard.Bottom - S(17), rCard.Width, S(13)), Blend(th.AccentText, th.Accent, 0.25), TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
 
             int tx = rTitle.X, tw = ClientSize.Width - tx - pad;
@@ -493,6 +493,12 @@ namespace LichAm
             lx = DrawLegend(g, lx, th.Holiday, "Ngày lễ", false);
             lx = DrawLegend(g, lx, EventColor, "Sự kiện của bạn", false);
             DrawLegend(g, lx, GoodColor, "Hoàng đạo", true);
+
+            // Nút về hôm nay luôn hiện: đang xem ngày khác thì tô màu nhấn, đang ở hôm nay thì nền nhạt
+            bool khacNgay = selected != DateTime.Today;
+            Color nen = khacNgay ? th.Accent : th.Hover, chu = khacNgay ? th.AccentText : th.Text;
+            FillRound(g, rToday, S(6), hover == "today" ? Blend(nen, chu, 0.15) : nen);
+            DrawText(g, "Hôm nay", fBtn, rToday, chu, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
         }
 
         // Hình rất mờ ở góc dưới phải lưới ngày, vẽ bằng nét (không dùng ảnh) nên không nặng máy.
@@ -758,7 +764,7 @@ namespace LichAm
             {
                 if (rPrev.Contains(p)) return "prev";
                 if (rNext.Contains(p)) return "next";
-                if (rCard.Contains(p)) return "today";
+                if (rCard.Contains(p) || rToday.Contains(p)) return "today";
                 if (GioRect().Contains(p)) return "gio";
             }
             if (rWeather.Contains(p)) return "weather";
