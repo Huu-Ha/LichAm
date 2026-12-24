@@ -75,6 +75,8 @@ namespace LichAm
         [DllImport("user32.dll")] static extern IntPtr DispatchMessage(ref MSG m);
         [DllImport("user32.dll")] static extern bool PostThreadMessage(uint thread, uint msg, IntPtr w, IntPtr l);
         [DllImport("kernel32.dll")] static extern uint GetCurrentThreadId();
+        [DllImport("user32.dll")] static extern UIntPtr SetTimer(IntPtr h, UIntPtr id, uint ms, IntPtr fn);
+        [DllImport("user32.dll")] static extern bool GetCursorPos(out POINT p);
         Thread hookThread;
         volatile uint hookThreadId;
 
@@ -86,11 +88,17 @@ namespace LichAm
             hookThread = new Thread(delegate()
             {
                 hookThreadId = GetCurrentThreadId();
-                hook = SetWindowsHookEx(WH_MOUSE_LL, proc, GetModuleHandle(null), 0);
-                Log.W("Hook: cai " + (hook != IntPtr.Zero ? "OK" : "LOI"));
+                InstallHook();
+                GetCursorPos(out lastCursor);
+                SetTimer(IntPtr.Zero, UIntPtr.Zero, 1000, IntPtr.Zero);   // WM_TIMER về luồng này, không gắn với cửa sổ nào
                 ready.Set();
                 MSG m;
-                while (GetMessage(out m, IntPtr.Zero, 0, 0) > 0) { TranslateMessage(ref m); DispatchMessage(ref m); }
+                while (GetMessage(out m, IntPtr.Zero, 0, 0) > 0)
+                {
+                    if (m.message == 0x0113 && m.hwnd == IntPtr.Zero) { WatchHook(); continue; }   // WM_TIMER
+                    TranslateMessage(ref m);
+                    DispatchMessage(ref m);
+                }
                 if (hook != IntPtr.Zero) { UnhookWindowsHookEx(hook); hook = IntPtr.Zero; }
             });
             hookThread.IsBackground = true;
@@ -102,6 +110,33 @@ namespace LichAm
             scanner.IsBackground = true;
             scanner.SetApartmentState(ApartmentState.MTA);
             scanner.Start();
+        }
+
+        void InstallHook()
+        {
+            hook = SetWindowsHookEx(WH_MOUSE_LL, proc, GetModuleHandle(null), 0);
+            Log.W("Hook: cai " + (hook != IntPtr.Zero ? "OK" : "LOI"));
+        }
+
+        // Windows âm thầm gỡ phần bắt chuột nếu có lúc nó trả lời chậm (máy bận, ngủ dậy), không báo gì cho chương trình.
+        // Mỗi giây xem một lần: con trỏ đã dời chỗ mà phần bắt chuột không được gọi lần nào thì gắn lại.
+        // Gắn lại khi nó vẫn còn sống cũng không hại gì. Các biến này chỉ dùng trên luồng bắt chuột.
+        POINT lastCursor;
+        bool hookCalled;
+
+        void WatchHook()
+        {
+            POINT p;
+            if (!GetCursorPos(out p)) return;   // đang khoá màn hình
+            bool moved = p.X != lastCursor.X || p.Y != lastCursor.Y;
+            bool lost = hook == IntPtr.Zero || (moved && !hookCalled);
+            lastCursor = p;
+            hookCalled = false;
+            if (!lost) return;
+            Log.W("Hook: bi Windows go, gan lai");
+            if (hook != IntPtr.Zero) UnhookWindowsHookEx(hook);
+            swallowUp = false;   // cú nhả chuột đang chờ đã trôi qua, không nuốt nhầm cú nhả lần sau
+            InstallHook();
         }
 
         public bool Hooked { get { return hook != IntPtr.Zero; } }
@@ -150,6 +185,7 @@ namespace LichAm
 
         IntPtr HookProc(int nCode, IntPtr wParam, IntPtr lParam)
         {
+            hookCalled = true;
             try
             {
                 if (nCode >= 0)
