@@ -320,7 +320,12 @@ namespace LichAm
         void KeepSync()
         {
             string dir = Settings.GetText("SyncDir");
-            if (dir.Length > 0 && !EventStore.Syncing) try { EventStore.SetSync(dir, false); } catch { }
+            try
+            {
+                if (dir.Length > 0 && EventStore.IsOldDir(dir)) Settings.SetText("SyncDir", EventStore.MoveFromOldDir(dir));
+                else if (dir.Length > 0 && !EventStore.Syncing) EventStore.SetSync(dir, false);
+            }
+            catch { }
             EventStore.Refresh();
         }
 
@@ -349,11 +354,10 @@ namespace LichAm
                     MessageBox.Show("Chưa thấy thư mục OneDrive trên máy này. Đăng nhập OneDrive rồi bật lại.", "Lịch âm", MessageBoxButtons.OK, MessageBoxIcon.Information);
                     return;
                 }
-                string dir = System.IO.Path.Combine(od, "VN_LichAm");
-                EventStore.SetSync(dir, true);
-                Settings.SetText("SyncDir", dir);
+                EventStore.SetSync(od, true);
+                Settings.SetText("SyncDir", od);
                 miSync.Checked = true;
-                MessageBox.Show("Đã bật đồng bộ. Danh sách sự kiện nằm ở:\n" + dir + "\n\nSang máy kia, đăng nhập cùng tài khoản OneDrive rồi bật mục này một lần. " +
+                MessageBox.Show("Đã bật đồng bộ. Danh sách sự kiện nằm ở file:\n" + EventStore.FilePath + "\n\nSang máy kia, đăng nhập cùng tài khoản OneDrive rồi bật mục này một lần. " +
                     "Sự kiện của hai máy được gộp lại, từ đó sửa ở máy nào máy kia cũng có.", "Lịch âm", MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
             catch (Exception ex) { MessageBox.Show("Không đồng bộ được: " + ex.Message, "Lịch âm", MessageBoxButtons.OK, MessageBoxIcon.Warning); }

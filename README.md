@@ -31,7 +31,7 @@ Lịch âm thay cho khay lịch của Windows 10 và Windows 11. Bấm vào đ�
 - Bấm "Xuất ra lịch..." trong hộp Sự kiện để lưu file `.ics`, nhập vào Google Calendar (Cài đặt > Nhập và xuất) thì điện thoại cũng hiện và nhắc. Ngày âm lịch được tính sẵn 10 năm.
 
 **Dùng hai máy**
-- Bấm chuột phải vào icon số ngày âm, chọn "Đồng bộ sự kiện qua OneDrive" trên từng máy, cùng một tài khoản OneDrive. Danh sách của các máy được gộp lại, sau đó sửa ở máy nào máy kia cũng có.
+- Bấm chuột phải vào icon số ngày âm, chọn "Đồng bộ sự kiện qua OneDrive" trên từng máy, cùng một tài khoản OneDrive. Danh sách của các máy được gộp lại, sau đó sửa ở máy nào máy kia cũng có. Danh sách chung là file `LichAm_su_kien.txt` ở ngay ngoài cùng OneDrive, đừng xoá hay đổi tên file này. Các máy nên cùng dùng bản 1.7.4 trở lên.
 
 **Đổi ngày**
 - Đổi ngày âm sang dương và ngược lại, có chọn tháng nhuận.

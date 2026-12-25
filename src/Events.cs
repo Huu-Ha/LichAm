@@ -1,7 +1,8 @@
 // Sự kiện riêng của người dùng theo âm hoặc dương lịch: lặp lại hằng năm (ngày giỗ, sinh nhật...) hoặc chỉ một lần.
 // Lưu ở %APPDATA%\VN_LichAm\su_kien.txt, mỗi dòng: AM|ngày|tháng|nhắc trước|tên  (hoặc DUONG|...)
 // Sự kiện một lần có thêm năm ở đầu: NAM2027|AM|ngày|tháng|nhắc trước|tên. Bản 1.6 trở về trước bỏ qua dòng này.
-// Bật đồng bộ OneDrive thì file chính nằm trong OneDrive, file ở %APPDATA% là bản dự phòng.
+// Bật đồng bộ thì file chính là LichAm_su_kien.txt ở ngay ngoài cùng OneDrive, file ở %APPDATA% là bản dự phòng.
+// Không dùng thư mục riêng: máy nào chỉ chọn đồng bộ một số thư mục thì OneDrive không tự đưa thư mục mới về máy đó.
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -105,17 +106,43 @@ namespace LichAm
     {
         static List<UserEvent> items;
         static DateTime stamp;          // giờ ghi của file lúc đọc hoặc ghi gần nhất
-        static string syncDir;          // thư mục trong OneDrive, null: không đồng bộ
+        static string syncDir;          // thư mục OneDrive, null: không đồng bộ
         static bool dirty;              // có sửa đổi chưa ghi được sang OneDrive
         public static event EventHandler Changed;
         const string FileName = "su_kien.txt";
+        const string SharedName = "LichAm_su_kien";   // file chung ngoài cùng OneDrive, chưa kể đuôi .txt
+        const string OldFolder = "VN_LichAm";         // bản 1.7.0 đến 1.7.3 để file chung trong thư mục này
 
         public static string LocalPath
         {
             get { return Path.Combine(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "VN_LichAm"), FileName); }
         }
 
-        public static string FilePath { get { return syncDir != null ? Path.Combine(syncDir, FileName) : LocalPath; } }
+        public static string FilePath { get { return syncDir != null ? SharedPath(syncDir) : LocalPath; } }
+
+        static string SharedPath(string dir) { return Path.Combine(dir, (IsOldDir(dir) ? "su_kien" : SharedName) + ".txt"); }
+
+        /// Thư mục đồng bộ kiểu cũ (OneDrive\VN_LichAm).
+        public static bool IsOldDir(string dir)
+        {
+            return string.Equals(Path.GetFileName(dir.TrimEnd('\\')), OldFolder, StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// Chuyển danh sách từ thư mục kiểu cũ ra file ngoài cùng OneDrive, trả về thư mục đồng bộ mới.
+        /// Thư mục cũ để nguyên cho máy chưa cập nhật. Lỗi giữa chừng thì ném lỗi, lần sau gọi lại.
+        public static string MoveFromOldDir(string oldDir)
+        {
+            string root = Path.GetDirectoryName(oldDir.TrimEnd('\\'));
+            if (Directory.Exists(oldDir))
+            {
+                string f = SharedPath(oldDir);
+                if (File.Exists(f)) Read(f);   // OneDrive đang giữ file thì dừng ở đây, không chuyển bằng danh sách cũ trên máy
+                SetSync(oldDir, false);
+                Refresh();
+            }
+            SetSync(root, true);
+            return root;
+        }
 
         public static List<UserEvent> All
         {
@@ -174,24 +201,22 @@ namespace LichAm
             catch { return false; }
         }
 
-        /// Bật đồng bộ (dir là thư mục trong OneDrive) hoặc tắt (null). merge: gộp danh sách đang có của máy này vào danh sách chung.
+        /// Bật đồng bộ (dir là thư mục OneDrive) hoặc tắt (null). merge: gộp danh sách đang có của máy này vào danh sách chung.
         public static void SetSync(string dir, bool merge)
         {
             // Thư mục OneDrive không còn (đã thoát tài khoản, đổi chỗ) thì báo lỗi, không tự tạo thư mục giả
-            if (dir != null && !Directory.Exists(Path.GetDirectoryName(dir))) throw new DirectoryNotFoundException("Không thấy thư mục " + Path.GetDirectoryName(dir));
+            if (dir != null && !Directory.Exists(dir)) throw new DirectoryNotFoundException("Không thấy thư mục " + dir);
             List<UserEvent> list = new List<UserEvent>();
             if (merge)
             {
                 List<UserEvent> old = All;
                 if (dir != null)
                 {
-                    Directory.CreateDirectory(dir);
-                    string f = Path.Combine(dir, FileName);
+                    string f = SharedPath(dir);
                     if (File.Exists(f)) list = Read(f);   // đọc lỗi thì dừng ở đây, không ghi đè lên danh sách của máy kia
                 }
                 Merge(list, old);
             }
-            else if (dir != null) Directory.CreateDirectory(dir);
             syncDir = dir;
             dirty = false;
             stamp = DateTime.MinValue;
@@ -225,8 +250,8 @@ namespace LichAm
                     changed = true;
                     if (!dirty) try { File.Copy(FilePath, LocalPath, true); } catch { }
                 }
-                // Hai máy cùng sửa một lúc: OneDrive để riêng một file "su_kien-TÊNMÁY.txt". Gộp vào rồi bỏ file đó.
-                foreach (string f in Directory.GetFiles(syncDir, "su_kien-*.txt"))
+                // Hai máy cùng sửa một lúc: OneDrive để riêng một file "LichAm_su_kien-TÊNMÁY.txt". Gộp vào rồi bỏ file đó.
+                foreach (string f in Directory.GetFiles(syncDir, Path.GetFileNameWithoutExtension(FilePath) + "-*.txt"))
                 {
                     if (Merge(items, Read(f))) changed = true;
                     Write();

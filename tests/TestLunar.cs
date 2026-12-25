@@ -95,6 +95,50 @@ static class TestLunar
         Ok(UserEvent.FromLine("DUONG|20|10|0|Sinh nhật").ToLine() == "DUONG|20|10|0|Sinh nhật", "Dòng của bản cũ đọc ghi giữ nguyên");
     }
 
+    // Bản 1.7.0 đến 1.7.3 để danh sách chung trong OneDrive\VN_LichAm, bản mới chuyển ra file ngoài cùng.
+    static void CheckChuyenThuMucCu()
+    {
+        string od = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "LichAm_test_" + Guid.NewGuid().ToString("N"));
+        string cu = System.IO.Path.Combine(od, "VN_LichAm"), fcu = System.IO.Path.Combine(cu, "su_kien.txt"), moi = System.IO.Path.Combine(od, "LichAm_su_kien.txt");
+        try
+        {
+            // Máy thứ nhất: danh sách trên máy cũ hơn file chung, sự kiện máy kia đã xoá không được sống lại
+            System.IO.Directory.CreateDirectory(cu);
+            System.IO.File.WriteAllText(EventStore.LocalPath, "AM|1|1|3|Giữ lại\r\nAM|2|1|3|Máy kia đã xoá\r\n");
+            System.IO.File.SetLastWriteTimeUtc(EventStore.LocalPath, DateTime.UtcNow.AddHours(-1));
+            System.IO.File.WriteAllText(fcu, "AM|1|1|3|Giữ lại\r\nAM|3|1|3|Máy kia thêm\r\n");
+            bool loi = false;
+            using (new System.IO.FileStream(fcu, System.IO.FileMode.Open, System.IO.FileAccess.ReadWrite, System.IO.FileShare.None))
+                try { EventStore.MoveFromOldDir(cu); } catch { loi = true; }
+            Ok(loi && !System.IO.File.Exists(moi), "Thư mục cũ đang bị khoá thì chưa chuyển, để lần sau");
+            Ok(EventStore.MoveFromOldDir(cu) == od && !EventStore.IsOldDir(od), "Chuyển xong thì đồng bộ ở ngay thư mục OneDrive");
+            string s = System.IO.File.ReadAllText(moi);
+            Ok(s.Contains("Giữ lại") && s.Contains("Máy kia thêm") && !s.Contains("Máy kia đã xoá"), "Chuyển đủ danh sách cũ, không làm sống lại sự kiện đã xoá");
+            Ok(System.IO.File.ReadAllLines(fcu).Length == 2, "File trong thư mục cũ để nguyên cho máy chưa cập nhật");
+            // Máy thứ hai cập nhật sau: file ngoài cùng đã có, chỉ gộp thêm phần của mình, không trùng dòng
+            System.IO.File.AppendAllText(fcu, "AM|4|1|3|Máy hai thêm\r\n");
+            System.IO.File.AppendAllText(moi, "AM|5|1|3|Máy một thêm\r\n");
+            EventStore.SetSync(null, false);
+            EventStore.MoveFromOldDir(cu);
+            s = System.IO.File.ReadAllText(moi);
+            Ok(EventStore.All.Count == 4 && s.Contains("Máy hai thêm") && s.Contains("Máy một thêm"), "Máy cập nhật sau thì gộp hai danh sách");
+            // Máy không được chọn đồng bộ thư mục cũ: không có thư mục đó, dùng danh sách trên máy
+            EventStore.SetSync(null, false);
+            System.IO.Directory.Delete(cu, true);
+            System.IO.File.Delete(moi);
+            EventStore.MoveFromOldDir(cu);
+            Ok(System.IO.File.ReadAllLines(moi).Length == 4 && !System.IO.Directory.Exists(cu), "Không có thư mục cũ vẫn chuyển được, không tạo lại thư mục");
+            System.IO.File.WriteAllText(System.IO.Path.Combine(od, "su_kien-cua-toi.txt"), "AM|9|1|3|File của người dùng\r\n");
+            EventStore.Refresh();
+            Ok(EventStore.All.Count == 4 && System.IO.File.Exists(System.IO.Path.Combine(od, "su_kien-cua-toi.txt")), "Không đụng tới file khác trong OneDrive");
+        }
+        finally
+        {
+            EventStore.SetSync(null, false);
+            try { System.IO.Directory.Delete(od, true); } catch { }
+        }
+    }
+
     static void CheckDongBo()
     {
         string dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "LichAm_test_" + Guid.NewGuid().ToString("N"));
@@ -102,7 +146,7 @@ static class TestLunar
         if (coSan) { Console.WriteLine("BỎ QUA kiểm thử đồng bộ: máy này đang có danh sách sự kiện thật"); return; }
         try
         {
-            string chung = System.IO.Path.Combine(dir, "su_kien.txt");
+            string chung = System.IO.Path.Combine(dir, "LichAm_su_kien.txt");
             EventStore.Replace(null, UserEvent.FromLine("AM|1|2|3|Máy nhà"));
             System.IO.Directory.CreateDirectory(dir);
             System.IO.File.WriteAllText(chung, "AM|3|4|3|Máy công ty\r\n");
@@ -112,7 +156,7 @@ static class TestLunar
             System.IO.File.SetLastWriteTimeUtc(chung, DateTime.UtcNow.AddMinutes(1));
             EventStore.Replace(null, UserEvent.FromLine("AM|5|6|3|Thêm sau"));
             Ok(EventStore.All.Count == 2 && !EventStore.All.Exists(delegate(UserEvent x) { return x.Name == "Máy nhà"; }), "Máy kia vừa xoá thì sửa tiếp trên danh sách mới, không làm sống lại");
-            System.IO.File.WriteAllText(System.IO.Path.Combine(dir, "su_kien-MAYNHA.txt"), "AM|7|8|3|Trùng giờ\r\n");
+            System.IO.File.WriteAllText(System.IO.Path.Combine(dir, "LichAm_su_kien-MAYNHA.txt"), "AM|7|8|3|Trùng giờ\r\n");
             EventStore.Refresh();
             Ok(EventStore.All.Count == 3 && System.IO.Directory.GetFiles(dir).Length == 1, "File xung đột của OneDrive được gộp lại");
             // Máy kia vừa sửa mà file đang bị khoá, máy này sửa tiếp: không được ghi đè, mở khoá rồi thì gộp đủ hai bên
@@ -135,6 +179,7 @@ static class TestLunar
             int truoc = EventStore.All.Count;
             EventStore.SetSync(null, true);
             Ok(EventStore.All.Count == truoc && System.IO.File.ReadAllLines(EventStore.LocalPath).Length == truoc, "Tắt đồng bộ vẫn giữ đủ sự kiện");
+            CheckChuyenThuMucCu();
         }
         finally
         {
