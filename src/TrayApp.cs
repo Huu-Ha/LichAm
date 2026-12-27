@@ -253,7 +253,8 @@ namespace LichAm
 
             tray = new NotifyIcon();
             tray.ContextMenuStrip = menu;
-            tray.MouseClick += delegate(object s, MouseEventArgs e) { if (e.Button == MouseButtons.Left) Toggle(Rectangle.Empty, false); };
+            // Icon nằm trên Dock rustyfiles thì đặt lịch ngay trên thanh Dock (hook gán ở dưới, lúc bấm icon thì đã có).
+            tray.MouseClick += delegate(object s, MouseEventArgs e) { if (e.Button == MouseButtons.Left) Toggle(hook.DockRectAt(Cursor.Position), false); };
             UpdateIcon(true);
             tray.Visible = true;
 
@@ -261,6 +262,15 @@ namespace LichAm
             hook.Enabled = miReplace.Checked;
             hook.PopupBounds = delegate { return cal.ShownBounds; };
             hook.ClockClicked += delegate(Rectangle r) { cal.BeginInvoke((Action)delegate { Toggle(r, true); }); };
+            hook.DockClockClicked += delegate(Rectangle r)
+            {
+                cal.BeginInvoke((Action)delegate
+                {
+                    // Lịch đang mở mà bấm đồng hồ Dock: cú bấm vào Dock vừa đóng lịch (bấm ra ngoài lịch), để đóng luôn.
+                    if (!cal.Visible && (DateTime.Now - cal.LastHidden).TotalMilliseconds < 1500) return;
+                    Toggle(r, true);
+                });
+            };
             hook.OutsideClick += delegate { cal.BeginInvoke((Action)delegate { if (!cal.MenuOpen) cal.HidePopup(); }); };
             EventStore.Changed += delegate { Settings.Set("LastNotify", 0); notified = 0; cal.BeginInvoke((Action)CheckReminders); };
             tray.BalloonTipClicked += delegate

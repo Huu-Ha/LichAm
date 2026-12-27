@@ -61,6 +61,9 @@ Chương trình chưa mua chữ ký số nên SmartScreen cảnh báo. Bấm "Mo
 **Không thấy icon số ngày âm cạnh đồng hồ?**
 Windows 11 thường giấu icon mới vào nhóm ẩn, là mũi tên ^ cạnh đồng hồ. Bấm vào mũi tên rồi kéo icon số ngày âm ra thanh tác vụ để lúc nào cũng thấy.
 
+**Dùng Dock của rustyfiles thay thanh tác vụ thì bấm đồng hồ không ra lịch âm?**
+Dock của rustyfiles ẩn thanh tác vụ của Windows và có đồng hồ riêng. Mở Cài đặt của rustyfiles, mục Dock, tắt "Dùng lịch của rustyfiles": từ bản 1.7.5, bấm vào đồng hồ của Dock là mở lịch âm. Giữ bật "Dùng bảng thông báo của rustyfiles" cho nút chuông, nếu tắt thì bấm chuông cũng mở lịch âm. Icon số ngày âm nằm trong khay của Dock, bấm vào cũng mở lịch, phím Win+Alt+L vẫn dùng được.
+
 **Đổi máy có mất danh sách ngày giỗ không?**
 Không mất nếu bạn chép file `%APPDATA%\VN_LichAm\su_kien.txt` sang máy mới.
 
