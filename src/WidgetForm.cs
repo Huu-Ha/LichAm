@@ -525,6 +525,7 @@ namespace LichAm
                 SZ co_ = new SZ { cx = b.Width, cy = b.Height };
                 BLEND bl = new BLEND { op = 0, flags = 0, alpha = 255, format = 1 };   // AC_SRC_OVER, AC_SRC_ALPHA
                 UpdateLayeredWindow(Handle, man, ref dich, ref co_, mem, ref goc, 0, ref bl, 2);   // ULW_ALPHA
+                UpdateBounds(viTri.X, viTri.Y, b.Width, b.Height);   // WinForms không tự biết cửa sổ vừa đổi chỗ, đổi cỡ
             }
             finally
             {
