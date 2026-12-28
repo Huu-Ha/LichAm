@@ -71,7 +71,7 @@ namespace LichAm
                 {
                     k.SetValue("DisplayName", AppName);
                     k.SetValue("DisplayIcon", InstalledExe);
-                    k.SetValue("DisplayVersion", Updater.Current.ToString(3));
+                    k.SetValue("DisplayVersion", Updater.Current.ToString(2));
                     k.SetValue("Publisher", "Huu-Ha");
                     k.SetValue("InstallLocation", InstallDir);
                     k.SetValue("UninstallString", "\"" + InstalledExe + "\" --uninstall");
