@@ -160,6 +160,24 @@ static class ChupGiaoDien
     }
 
     [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i);
+    [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr h);
+    [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr h, IntPtr dc);
+    [DllImport("gdi32.dll")] static extern bool BitBlt(IntPtr d, int x, int y, int w, int h, IntPtr s, int sx, int sy, uint op);
+
+    // Chụp màn hình có cả cửa sổ lớp (layered) như widget: cần cờ CAPTUREBLT, Graphics.CopyFromScreen không nhận cờ này.
+    static Bitmap ChupManHinh(Rectangle r)
+    {
+        Bitmap b = new Bitmap(r.Width, r.Height);
+        IntPtr man = GetDC(IntPtr.Zero);
+        using (Graphics g = Graphics.FromImage(b))
+        {
+            IntPtr hdc = g.GetHdc();
+            BitBlt(hdc, 0, 0, r.Width, r.Height, man, r.X, r.Y, 0x00CC0020 | 0x40000000);   // SRCCOPY | CAPTUREBLT
+            g.ReleaseHdc(hdc);
+        }
+        ReleaseDC(IntPtr.Zero, man);
+        return b;
+    }
 
     // Ảnh widget đặt trên nền giả hình nền màn hình để xem nền mờ, trong suốt.
     static void ChupWidget(WidgetForm w, string ten)
@@ -186,10 +204,8 @@ static class ChupGiaoDien
         Rectangle wa = Screen.PrimaryScreen.WorkingArea;
         Ok(w.Visible && wa.Contains(w.Bounds) && w.Width > 200 && w.Height > 150, "Widget hiện ở góc phải, gọn trong màn hình: " + w.Bounds);
         Ok((GetWindowLong(w.Handle, -20) & 8) == 0, "Mặc định widget nằm dưới các cửa sổ (không luôn trên cùng)");
-        using (Bitmap b = new Bitmap(w.Width + 40, w.Height + 40))
+        using (Bitmap b = ChupManHinh(new Rectangle(w.Left - 20, w.Top - 20, w.Width + 40, w.Height + 40)))
         {
-            using (Graphics g = Graphics.FromImage(b))
-                g.CopyFromScreen(w.Left - 20, w.Top - 20, 0, 0, b.Size, CopyPixelOperation.SourceCopy | CopyPixelOperation.CaptureBlt);
             b.Save(Path.Combine(dir, "13-widget-tren-man-hinh.png"));
             Color giua = b.GetPixel(20 + w.Width / 2, 20 + w.Height / 2), ngoai = b.GetPixel(5, 5);
             Ok(giua != ngoai, "Widget vẽ thật lên màn hình (điểm giữa " + giua + ", ngoài " + ngoai + ")");
@@ -247,8 +263,7 @@ static class ChupGiaoDien
                         return true;
                     }, IntPtr.Zero);
                     Ok(co, "File exe chạy nền: widget hiện trên màn hình");
-                    using (Bitmap b = new Bitmap(Screen.PrimaryScreen.Bounds.Width, Screen.PrimaryScreen.Bounds.Height))
-                    { using (Graphics g = Graphics.FromImage(b)) g.CopyFromScreen(0, 0, 0, 0, b.Size, CopyPixelOperation.SourceCopy | CopyPixelOperation.CaptureBlt); b.Save(Path.Combine(dir, "14-man-hinh-co-widget.png")); }
+                    using (Bitmap b = ChupManHinh(Screen.PrimaryScreen.Bounds)) b.Save(Path.Combine(dir, "14-man-hinh-co-widget.png"));
                 }
             }
             finally { try { p.Kill(); p.WaitForExit(5000); } catch { } }
