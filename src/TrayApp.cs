@@ -253,7 +253,8 @@ namespace LichAm
 
             tray = new NotifyIcon();
             tray.ContextMenuStrip = menu;
-            tray.MouseClick += delegate(object s, MouseEventArgs e) { if (e.Button == MouseButtons.Left) Toggle(Rectangle.Empty, false); };
+            // Icon nằm trên thanh của chương trình khác (thanh thay taskbar) thì đặt lịch ngay trên thanh đó.
+            tray.MouseClick += delegate(object s, MouseEventArgs e) { if (e.Button == MouseButtons.Left) Toggle(ClockHook.BarRectAt(Cursor.Position), false); };
             UpdateIcon(true);
             tray.Visible = true;
 
@@ -274,11 +275,11 @@ namespace LichAm
 
             timer = new System.Windows.Forms.Timer();
             timer.Interval = 20000;
-            timer.Tick += delegate { UpdateIcon(false); TryPromote(); KeepSync(); if (DateTime.Now.Hour >= 7) CheckReminders(); };
+            timer.Tick += delegate { UpdateIcon(false); TryPromote(); KeepSync(); TellTaskbarHidden(); if (DateTime.Now.Hour >= 7) CheckReminders(); };
             timer.Start();
             System.Windows.Forms.Timer first = new System.Windows.Forms.Timer();
             first.Interval = 3000;
-            first.Tick += delegate { first.Stop(); first.Dispose(); TryPromote(); CheckReminders(); };
+            first.Tick += delegate { first.Stop(); first.Dispose(); TryPromote(); CheckReminders(); TellTaskbarHidden(); };
             first.Start();
             // Hỏi GitHub bản mới: lần đầu sau 1 phút (mạng đã sẵn sàng), sau đó mỗi ngày một lần
             updateTimer.Interval = 60000;
@@ -490,6 +491,16 @@ namespace LichAm
         {
             if (promoteTries++ >= 6) return;
             if (Settings.PromoteTrayIcon()) { tray.Visible = false; tray.Visible = true; }   // đăng ký lại để Explorer áp dụng
+        }
+
+        // Báo một lần khi thanh tác vụ Windows bị chương trình khác thay: bấm đồng hồ của thanh đó không mở được lịch âm.
+        void TellTaskbarHidden()
+        {
+            if (!hook.TaskbarHidden || Settings.Get("BaoThanhThayThe", 0) == 1) return;
+            Settings.Set("BaoThanhThayThe", 1);
+            balloonDate = null;
+            balloonIsUpdate = false;
+            tray.ShowBalloonTip(15000, "Lịch âm", "Thanh tác vụ Windows đang được chương trình khác thay. Bấm icon số ngày âm hoặc phím " + HotkeyWindow.Name + " để mở lịch.", ToolTipIcon.Info);
         }
 
         void Toggle(Rectangle anchor, bool fromClock)

@@ -6,6 +6,8 @@
 // Lúc bấm, chương trình xem lại cửa sổ nằm trên cùng ở điểm bấm có đúng là taskbar không: xem video toàn
 // màn hình, trình chiếu, chơi game, cửa sổ video nhỏ nổi trên cùng hay taskbar tự ẩn thì chỗ đồng hồ là của
 // cửa sổ khác (ví dụ nút cài đặt YouTube), cú bấm phải để nguyên cho cửa sổ đó.
+// Chương trình thay thanh tác vụ (Dock của rustyfiles, Smooth...) ẩn thanh của Windows và vẽ đồng hồ riêng, không dò được.
+// Khi đó icon số ngày âm (các chương trình này vẫn hiện icon khay) và phím tắt là chỗ mở lịch; TaskbarHidden báo việc này.
 // Vùng đồng hồ chỉ lấy đúng phần chữ giờ và ngày, và trừ ra mọi nút khác nằm chồng lên nó (loa, mạng, pin,
 // chuông thông báo, nút thu nhỏ hết cửa sổ), để bấm các biểu tượng cạnh đồng hồ không mở nhầm lịch.
 using System;
@@ -28,7 +30,6 @@ namespace LichAm
         [DllImport("user32.dll")] static extern bool UnhookWindowsHookEx(IntPtr hhk);
         [DllImport("user32.dll")] static extern IntPtr CallNextHookEx(IntPtr hhk, int nCode, IntPtr wParam, IntPtr lParam);
         [DllImport("kernel32.dll")] static extern IntPtr GetModuleHandle(string name);
-        [DllImport("user32.dll")] static extern IntPtr FindWindow(string cls, string title);
         [DllImport("user32.dll")] static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string title);
         [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, EnumProc fn, IntPtr lParam);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder sb, int max);
@@ -37,6 +38,8 @@ namespace LichAm
         [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(POINT p);
         [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint flags);
         [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, IntPtr pid);
+        [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+        [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int index);
         [StructLayout(LayoutKind.Sequential)] struct RECT { public int L, T, R, B; }
         [StructLayout(LayoutKind.Sequential)] struct POINT { public int X, Y; }
 
@@ -140,6 +143,32 @@ namespace LichAm
         }
 
         public bool Hooked { get { return hook != IntPtr.Zero; } }
+
+        /// Thanh tác vụ Windows đang bị ẩn (có cửa sổ Shell_TrayWnd nhưng không cái nào hiện): đã có chương trình khác thay.
+        public volatile bool TaskbarHidden;
+
+        /// Thanh của chương trình khác (thanh thay taskbar, dock) nằm sát mép trên hoặc dưới màn hình ở điểm này,
+        /// để đặt lịch ra ngoài thanh khi bấm icon trên thanh đó. Empty nếu không có.
+        public static Rectangle BarRectAt(Point p)
+        {
+            POINT pt; pt.X = p.X; pt.Y = p.Y;
+            IntPtr top = WindowFromPoint(pt);
+            if (top == IntPtr.Zero) return Rectangle.Empty;
+            IntPtr root = GetAncestor(top, GA_ROOT);
+            if (root == IntPtr.Zero) root = top;
+            uint pid;
+            GetWindowThreadProcessId(root, out pid);
+            if (pid == (uint)System.Diagnostics.Process.GetCurrentProcess().Id) return Rectangle.Empty;
+            if ((GetWindowLong(root, -20) & 0x8) == 0) return Rectangle.Empty;   // GWL_EXSTYLE, WS_EX_TOPMOST
+            RECT rc;
+            if (!GetWindowRect(root, out rc)) return Rectangle.Empty;
+            Rectangle r = Rectangle.FromLTRB(rc.L, rc.T, rc.R, rc.B);
+            Rectangle b = System.Windows.Forms.Screen.FromPoint(p).Bounds;
+            int edge = b.Height / 12;
+            bool atEdge = r.Bottom >= b.Bottom - edge || r.Top <= b.Top + edge;
+            if (r.Width <= r.Height || r.Height > b.Height / 4 || !atEdge) return Rectangle.Empty;
+            return r;
+        }
         public void Rescan() { rescan.Set(); }
 
         /// Đồng hồ trên taskbar chính (Empty nếu chưa dò được), dùng để đặt lịch khi mở bằng phím tắt.
@@ -233,6 +262,9 @@ namespace LichAm
             {
                 try
                 {
+                    bool hidden = TrayHidden();
+                    if (hidden != TaskbarHidden) Log.W("Taskbar Windows: " + (hidden ? "bi an" : "dang hien"));
+                    TaskbarHidden = hidden;
                     Rectangle[] tr = TrayRects();
                     string sig = string.Join(";", Array.ConvertAll(tr, delegate(Rectangle r) { return r.ToString(); }));
                     double age = (DateTime.Now - lastFull).TotalSeconds;
@@ -270,11 +302,26 @@ namespace LichAm
         static List<IntPtr> TrayWindows()
         {
             List<IntPtr> r = new List<IntPtr>();
-            IntPtr main = FindWindow("Shell_TrayWnd", null);
-            if (main != IntPtr.Zero) r.Add(main);
+            // Có thể có nhiều cửa sổ Shell_TrayWnd: chương trình thay taskbar (Dock rustyfiles, Smooth) tạo một cửa sổ ẩn cùng tên
+            // để nhận icon khay, và cửa sổ đó đứng trước taskbar thật. Lấy mọi cửa sổ đang hiện, bỏ cửa sổ ẩn.
+            IntPtr main = IntPtr.Zero;
+            while ((main = FindWindowEx(IntPtr.Zero, main, "Shell_TrayWnd", null)) != IntPtr.Zero)
+                if (IsWindowVisible(main)) r.Add(main);
             IntPtr sec = IntPtr.Zero;
             while ((sec = FindWindowEx(IntPtr.Zero, sec, "Shell_SecondaryTrayWnd", null)) != IntPtr.Zero) r.Add(sec);
             return r;
+        }
+
+        static bool TrayHidden()
+        {
+            bool any = false;
+            IntPtr h = IntPtr.Zero;
+            while ((h = FindWindowEx(IntPtr.Zero, h, "Shell_TrayWnd", null)) != IntPtr.Zero)
+            {
+                if (IsWindowVisible(h)) return false;
+                any = true;
+            }
+            return any;
         }
 
         static Clock[] FindClocks()

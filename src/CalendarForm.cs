@@ -296,6 +296,12 @@ namespace LichAm
             int y = wa.Bottom - Height - gap;
             if (wa.Top > b.Top) y = wa.Top + gap;                 // taskbar ở trên
             if (wa.Left > b.Left) x = wa.Left + gap;              // taskbar bên trái
+            // Thanh nằm chồng lên vùng làm việc (thanh thay taskbar, taskbar tự ẩn): đặt lịch ra ngoài thanh, không bị thanh che.
+            if (!anchor.IsEmpty && anchor.Width > anchor.Height)
+            {
+                if (p.Y > b.Top + b.Height / 2) y = Math.Min(y, anchor.Top - Height - gap);
+                else y = Math.Max(y, anchor.Bottom + gap);
+            }
             Location = new Point(Math.Max(wa.Left, x), Math.Max(wa.Top, y));
         }
 
