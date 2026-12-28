@@ -58,8 +58,8 @@ static class ChupGiaoDien
         Directory.CreateDirectory(dir);
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
-        try { Chay(); PhongChu(); if (args.Length > 1) BamDongHo(args[1]); }
-        finally { try { File.Delete(EventStore.LocalPath); } catch { } }
+        try { Chay(); PhongChu(); if (args.Length > 1) { BamDongHo(args[1]); DoRam(args[1]); } }
+        finally { try { File.Delete(EventStore.LocalPath); } catch { } XoaCaiDatWidget(); }
         Console.WriteLine(fail == 0 ? "GIAO DIỆN ĐÚNG" : "GIAO DIỆN CÓ " + fail + " LỖI");
         return fail;
     }
@@ -110,6 +110,7 @@ static class ChupGiaoDien
         toi.Hover = Color.FromArgb(56, 56, 56); toi.Border = Color.FromArgb(70, 70, 70); toi.Accent = Color.FromArgb(90, 170, 240); toi.AccentText = Color.Black;
         Weather.Data.Fetched = DateTime.Now; Dat(c, "th", toi); Dat(c, "weatherView", true); Chup(c, "6-nen-toi");
         c.HidePopup();
+        Widget();
 
         string err;
         EventEditDialog d1 = new EventEditDialog(null, null); d1.Show();
@@ -146,6 +147,113 @@ static class ChupGiaoDien
             WeatherData w = Weather.Data;
             Ok(w.HourTime.Length == 168 && w.DayTime.Length == 7 && w.Temp > -10 && w.Temp < 50 && Weather.MoTa(w.Code).Length > 0, "Thời tiết thật Hà Nội: " + w.Temp + " độ, " + Weather.MoTa(w.Code));
         }
+    }
+
+    static void XoaCaiDatWidget()
+    {
+        try
+        {
+            using (Microsoft.Win32.RegistryKey k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\VN_LichAm", true))
+                if (k != null) foreach (string n in k.GetValueNames()) if (n.StartsWith("Widget")) k.DeleteValue(n, false);
+        }
+        catch { }
+    }
+
+    [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i);
+
+    // Ảnh widget đặt trên nền giả hình nền màn hình để xem nền mờ, trong suốt.
+    static void ChupWidget(WidgetForm w, string ten)
+    {
+        using (Bitmap b = w.TaoAnh(DateTime.Now))
+        using (Bitmap o = new Bitmap(b.Width + 60, b.Height + 60))
+        using (Graphics g = Graphics.FromImage(o))
+        {
+            using (System.Drawing.Drawing2D.LinearGradientBrush br = new System.Drawing.Drawing2D.LinearGradientBrush(new Rectangle(Point.Empty, o.Size), Color.FromArgb(40, 90, 140), Color.FromArgb(200, 150, 90), 45f))
+                g.FillRectangle(br, 0, 0, o.Width, o.Height);
+            g.DrawImage(b, 30, 30);
+            o.Save(Path.Combine(dir, ten + ".png"));
+        }
+    }
+
+    static void Widget()
+    {
+        XoaCaiDatWidget();
+        WidgetForm w = new WidgetForm();
+        int bam = 0;
+        w.Clicked += delegate { bam++; };
+        Ok(w.Bat, "Widget bật sẵn ở lần chạy đầu");
+        w.Hien(); Cho(300);
+        Rectangle wa = Screen.PrimaryScreen.WorkingArea;
+        Ok(w.Visible && wa.Contains(w.Bounds) && w.Width > 200 && w.Height > 150, "Widget hiện ở góc phải, gọn trong màn hình: " + w.Bounds);
+        Ok((GetWindowLong(w.Handle, -20) & 8) == 0, "Mặc định widget nằm dưới các cửa sổ (không luôn trên cùng)");
+        using (Bitmap b = new Bitmap(w.Width + 40, w.Height + 40))
+        {
+            using (Graphics g = Graphics.FromImage(b))
+                g.CopyFromScreen(w.Left - 20, w.Top - 20, 0, 0, b.Size, CopyPixelOperation.SourceCopy | CopyPixelOperation.CaptureBlt);
+            b.Save(Path.Combine(dir, "13-widget-tren-man-hinh.png"));
+            Color giua = b.GetPixel(20 + w.Width / 2, 20 + w.Height / 2), ngoai = b.GetPixel(5, 5);
+            Ok(giua != ngoai, "Widget vẽ thật lên màn hình (điểm giữa " + giua + ", ngoài " + ngoai + ")");
+        }
+        ChupWidget(w, "13a-widget-nen-vua");
+        Goi(w, "OnMouseDown", new MouseEventArgs(MouseButtons.Left, 1, 30, 30, 0));
+        Goi(w, "OnMouseUp", new MouseEventArgs(MouseButtons.Left, 1, 30, 30, 0));
+        Ok(bam == 1, "Bấm vào widget: mở lịch");
+        int rong = w.Width;
+        Goi(w, "DatCo", 150); Cho(200);
+        Ok(Math.Abs(w.Width - rong * 1.5) <= 3 && Settings.Get("WidgetCo", 0) == 150, "Chỉnh cỡ 150%: rộng " + rong + " -> " + w.Width + ", nhớ cỡ");
+        ChupWidget(w, "13b-widget-co-150");
+        Goi(w, "DatCo", 100);
+        Dat(w, "nen", 3); ChupWidget(w, "13c-widget-trong-suot");
+        Dat(w, "nen", 0); Dat(w, "hien", 0); ChupWidget(w, "13d-widget-gon");
+        Ok(w.TaoAnh(DateTime.Now).Height < w.Height, "Tắt bớt nội dung thì widget thấp lại");
+        Dat(w, "hien", 31); Dat(w, "nen", 1);
+        Point moi = new Point(wa.Left + 100, wa.Top + 120);
+        Dat(w, "viTri", moi); Goi(w, "LuuViTri"); Goi(w, "Ve"); Cho(200);
+        Ok(w.Location == moi, "Đặt widget chỗ khác: " + w.Location);
+        WidgetForm w2 = new WidgetForm(); w2.Hien(); Cho(200);
+        Ok(w2.Location == moi, "Mở lại: widget về đúng chỗ cũ " + w2.Location);
+        w2.Dispose();
+        Settings.Set("WidgetX", -30000); Settings.Set("WidgetY", -30000);
+        WidgetForm w3 = new WidgetForm(); w3.Hien(); Cho(200);
+        Ok(wa.Contains(w3.Bounds), "Chỗ cũ nằm ngoài màn hình (rút màn hình phụ): widget về góc phải " + w3.Bounds);
+        w3.Dispose();
+        w.DatBat(false); Cho(100);
+        Ok(!w.Visible && !w.Bat, "Ẩn widget: tắt hẳn, lần sau mở máy cũng không hiện");
+        w.Dispose();
+        XoaCaiDatWidget();
+    }
+
+    // Đo bộ nhớ của đúng file exe phát hành khi chạy nền: bật widget và tắt widget.
+    static void DoRam(string exe)
+    {
+        Console.WriteLine("File exe: " + (new FileInfo(exe).Length / 1024) + " KB");
+        foreach (int bat in new[] { 1, 0 })
+        {
+            Settings.Set("Widget", bat);
+            System.Diagnostics.Process p = System.Diagnostics.Process.Start(exe, "--auto");
+            try
+            {
+                Cho(15000);
+                p.Refresh();
+                Console.WriteLine("RAM " + (bat == 1 ? "bật widget" : "tắt widget") + ": working set " + (p.WorkingSet64 >> 20) + " MB, riêng (private) " + (p.PrivateMemorySize64 >> 20) + " MB, đỉnh " + (p.PeakWorkingSet64 >> 20) + " MB");
+                if (bat == 1)
+                {
+                    bool co = false;
+                    EnumWindows(delegate(IntPtr h, IntPtr l)
+                    {
+                        int pid; GetWindowThreadProcessId(h, out pid);
+                        StringBuilder s = new StringBuilder(100); GetWindowText(h, s, 100);
+                        if (pid == p.Id && IsWindowVisible(h) && s.ToString() == "Widget lịch âm") co = true;
+                        return true;
+                    }, IntPtr.Zero);
+                    Ok(co, "File exe chạy nền: widget hiện trên màn hình");
+                    using (Bitmap b = new Bitmap(Screen.PrimaryScreen.Bounds.Width, Screen.PrimaryScreen.Bounds.Height))
+                    { using (Graphics g = Graphics.FromImage(b)) g.CopyFromScreen(0, 0, 0, 0, b.Size, CopyPixelOperation.SourceCopy | CopyPixelOperation.CaptureBlt); b.Save(Path.Combine(dir, "14-man-hinh-co-widget.png")); }
+                }
+            }
+            finally { try { p.Kill(); p.WaitForExit(5000); } catch { } }
+        }
+        XoaCaiDatWidget();
     }
 
     // Màn hình Full HD phóng chữ 100%, 125%, 150%: lịch vừa màn hình, chữ ở các nút không bị cắt.

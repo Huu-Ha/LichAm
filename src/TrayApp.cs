@@ -157,8 +157,9 @@ namespace LichAm
         readonly CalendarForm cal;
         ConvertForm conv;
         readonly ClockHook hook;
+        readonly WidgetForm widget;
         readonly System.Windows.Forms.Timer timer;
-        readonly ToolStripMenuItem miReplace, miAuto, miUpdate, miDoUpdate, miHotkey, miMoon, miSync;
+        readonly ToolStripMenuItem miReplace, miAuto, miUpdate, miDoUpdate, miHotkey, miMoon, miSync, miWidget;
         readonly HotkeyWindow hotkey = new HotkeyWindow();
         readonly ToolStripSeparator sepDoUpdate;
         readonly System.Windows.Forms.Timer updateTimer = new System.Windows.Forms.Timer();
@@ -197,6 +198,14 @@ namespace LichAm
             menu.Items.Add("Thêm sự kiện...", null, delegate { AddEvent(null); });
             menu.Items.Add("Sự kiện của tôi...", null, delegate { OpenEvents(); });
             menu.Items.Add(new ToolStripSeparator());
+            // Widget lịch trên màn hình nền: kéo đi đâu cũng được, chuột phải vào widget để chỉnh cỡ, nền, nội dung.
+            widget = new WidgetForm();
+            widget.Clicked += delegate { Toggle(Rectangle.Empty, false); };
+            miWidget = new ToolStripMenuItem("Widget lịch trên màn hình");
+            miWidget.Checked = widget.Bat;
+            miWidget.Click += delegate { widget.DatBat(!widget.Visible); };
+            widget.VisibleChanged += delegate { miWidget.Checked = widget.Visible; };
+            menu.Items.Add(miWidget);
             miReplace = new ToolStripMenuItem("Thay lịch Windows khi bấm đồng hồ");
             miReplace.Checked = Settings.Get("ReplaceFlyout", 1) == 1;
             miReplace.Click += delegate
@@ -285,8 +294,9 @@ namespace LichAm
             updateTimer.Interval = 60000;
             updateTimer.Tick += delegate { updateTimer.Interval = 24 * 3600 * 1000; CheckUpdate(false); };
             updateTimer.Start();
-            SystemEvents.UserPreferenceChanged += delegate { cal.BeginInvoke((Action)delegate { UpdateIcon(true); }); };
-            SystemEvents.DisplaySettingsChanged += delegate { hook.Rescan(); };
+            SystemEvents.UserPreferenceChanged += delegate { cal.BeginInvoke((Action)delegate { UpdateIcon(true); widget.VeLai(); }); };
+            SystemEvents.DisplaySettingsChanged += delegate { hook.Rescan(); cal.BeginInvoke((Action)widget.GiuTrongManHinh); };
+            if (widget.Bat) widget.Hien();
 
             Thread t = new Thread(delegate()
             {
@@ -588,6 +598,7 @@ namespace LichAm
                 "• Bấm vào dòng thời tiết để xem biểu đồ 24 giờ và dự báo 7 ngày (dữ liệu Open-Meteo).\n" +
                 "• Gạch xanh dưới ô ngày: ngày hoàng đạo. Giờ tốt trong ngày hiện ở phần đầu lịch.\n" +
                 "• Phím " + HotkeyWindow.Name + " mở hoặc đóng lịch không cần chuột.\n" +
+                "• Widget trên màn hình nền: kéo đi đâu cũng được, bấm để mở lịch, chuột phải để chỉnh cỡ, nền và nội dung; Ctrl + lăn chuột để phóng to, thu nhỏ.\n" +
                 "• Trong lịch: lăn chuột hoặc PageUp/PageDown để đổi tháng, phím mũi tên để chọn ngày, Home về hôm nay.\n" +
                 "• Sự kiện của tôi > Xuất ra lịch: đưa ngày giỗ, sinh nhật sang Google Calendar trên điện thoại.\n\n" +
                 "Thuật toán âm lịch: Hồ Ngọc Đức (múi giờ GMT+7).",
@@ -596,6 +607,7 @@ namespace LichAm
 
         void Quit()
         {
+            widget.Dispose();
             hook.Dispose();
             hotkey.Dispose();
             timer.Stop();

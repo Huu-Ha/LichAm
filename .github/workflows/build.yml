@@ -1,4 +1,4 @@
-# Biên dịch và chạy kiểm thử trên Windows mỗi lần đẩy mã hoặc mở PR.
+# Biên dịch và chạy kiểm thử trên Windows mỗi lần đẩy mã lên bất kỳ nhánh nào hoặc mở PR (nhánh thử cũng được kiểm thử).
 # Tự phát hành: mỗi lần nhánh main có mã mới mà số phiên bản trong src/AssemblyInfo.cs cao hơn bản phát hành
 # mới nhất, GitHub tự tạo bản phát hành v<phiên bản> kèm VN_LichAm.exe, nội dung lấy từ lời nhắn
 # của lần gộp. Không tăng số phiên bản thì không phát hành.
@@ -7,7 +7,7 @@ name: Build
 
 on:
   push:
-    branches: [main]
+    branches: ['**']
     tags: ['v*', '[0-9]*']
   pull_request:
 
@@ -46,7 +46,8 @@ jobs:
           path: VN_LichAm.exe
 
   release:
-    if: github.event_name == 'push'
+    # Chỉ phát hành từ nhánh main hoặc thẻ phiên bản, nhánh thử không bao giờ phát hành.
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/'))
     needs: build
     runs-on: ubuntu-latest
     permissions:
