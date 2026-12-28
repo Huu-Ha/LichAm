@@ -22,11 +22,13 @@ namespace LichAm
         static readonly string[] TenNen = { "Đậm", "Vừa", "Nhạt", "Trong suốt (chỉ chữ)" };
         static readonly int[] CoMau = { 80, 100, 130, 170, 220 };
         static readonly string[] TenCo = { "Nhỏ", "Vừa", "Lớn", "Rất lớn", "Cực lớn" };
+        static readonly string[] TenKho = { "Gọn: một cột", "Rộng: thêm 7 ngày tới, ngày lễ, sự kiện", "Lớn: thêm biểu đồ thời tiết, dự báo 7 ngày" };
         static readonly Color SuKienMau = Color.FromArgb(0, 150, 200), TotMau = Color.FromArgb(40, 160, 70);
 
         public event EventHandler Clicked;   // bấm (không kéo) vào widget
 
-        int co, hien, nen;
+        int co, hien, nen, kho;   // kho: 0 gọn (một cột), 1 rộng (thêm 7 ngày tới, sự kiện), 2 lớn (thêm biểu đồ thời tiết)
+        bool keoGoc;              // đang kéo góc dưới phải để đổi khổ
         bool trenCung, khoa;
         float dpi = 1f;
         Point viTri;
@@ -46,6 +48,7 @@ namespace LichAm
             co = Math.Max(60, Math.Min(300, Settings.Get("WidgetCo", 100)));
             hien = Settings.Get("WidgetHien", MacDinh);
             nen = Math.Max(0, Math.Min(3, Settings.Get("WidgetNen", 1)));
+            kho = Math.Max(0, Math.Min(2, Settings.Get("WidgetKho", 2)));
             trenCung = Settings.Get("WidgetTrenCung", 0) == 1;
             khoa = Settings.Get("WidgetKhoa", 0) == 1;
             viTri = new Point(Settings.Get("WidgetX", int.MinValue), Settings.Get("WidgetY", int.MinValue));
@@ -127,7 +130,7 @@ namespace LichAm
         Point ChoMacDinh()
         {
             Rectangle wa = Screen.PrimaryScreen.WorkingArea;
-            int w = (int)(300 * U);
+            int w = (int)((kho == 0 ? 300 : 600) * U);
             return new Point(wa.Right - w - (int)(24 * dpi), wa.Top + (int)(24 * dpi));
         }
 
@@ -192,12 +195,38 @@ namespace LichAm
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
-            if (e.Button == MouseButtons.Left) { nhan = true; nhanTai = Cursor.Position; }
+            if (e.Button != MouseButtons.Left) return;
+            if (TrongGoc(e.Location)) { keoGoc = true; Capture = true; return; }
+            nhan = true; nhanTai = Cursor.Position;
+        }
+
+        // Góc dưới phải: kéo ra thì widget thêm nội dung (khổ rộng, khổ lớn), kéo vào thì gọn lại.
+        bool TrongGoc(Point p)
+        {
+            int d = (int)(22 * U);
+            return !khoa && p.X >= Width - d && p.Y >= Height - d;
+        }
+
+        void DatKho(int moi)
+        {
+            moi = Math.Max(0, Math.Min(2, moi));
+            if (moi == kho) return;
+            kho = moi;
+            Settings.Set("WidgetKho", kho);
+            Ve();
         }
 
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
+            if (keoGoc)
+            {
+                Point cp = Cursor.Position;
+                float w = cp.X - Left, h = cp.Y - Top, u = U;
+                DatKho(w < 440 * u ? 0 : h > 470 * u ? 2 : 1);
+                return;
+            }
+            Cursor = TrongGoc(e.Location) ? Cursors.SizeNWSE : Cursors.Default;
             if (!nhan || khoa || e.Button != MouseButtons.Left) return;
             Point p = Cursor.Position;
             Size ds = SystemInformation.DragSize;
@@ -213,6 +242,7 @@ namespace LichAm
         protected override void OnMouseUp(MouseEventArgs e)
         {
             base.OnMouseUp(e);
+            if (keoGoc) { keoGoc = false; Capture = false; return; }
             if (e.Button == MouseButtons.Left && nhan) { nhan = false; if (Clicked != null) Clicked(this, EventArgs.Empty); }
             else if (e.Button == MouseButtons.Right) menu.Show(Cursor.Position);
         }
@@ -271,7 +301,18 @@ namespace LichAm
             ThemHien(nd, "Ngày lễ, sự kiện sắp tới", HienSuKien);
             ThemHien(nd, "Thời tiết", HienThoiTiet);
             menu.Items.Add(nd);
-            ToolStripMenuItem mc = new ToolStripMenuItem("Cỡ");
+            ToolStripMenuItem mk = new ToolStripMenuItem("Khổ widget");
+            for (int i = 0; i < TenKho.Length; i++)
+            {
+                int v = i;
+                ToolStripMenuItem it = new ToolStripMenuItem(TenKho[i], null, delegate { DatKho(v); });
+                it.Checked = kho == v;
+                mk.DropDownItems.Add(it);
+            }
+            mk.DropDownItems.Add(new ToolStripSeparator());
+            mk.DropDownItems.Add(new ToolStripMenuItem("Kéo góc dưới phải của widget ra hoặc vào để đổi khổ") { Enabled = false });
+            menu.Items.Add(mk);
+            ToolStripMenuItem mc = new ToolStripMenuItem("Cỡ chữ");
             for (int i = 0; i < CoMau.Length; i++)
             {
                 int v = CoMau[i];
@@ -280,7 +321,7 @@ namespace LichAm
                 mc.DropDownItems.Add(it);
             }
             mc.DropDownItems.Add(new ToolStripSeparator());
-            mc.DropDownItems.Add(new ToolStripMenuItem("Giữ Ctrl và lăn chuột trên widget để chỉnh tự do (đang " + co + "%)") { Enabled = false });
+            mc.DropDownItems.Add(new ToolStripMenuItem("Giữ Ctrl và lăn chuột trên widget để phóng to, thu nhỏ (đang " + co + "%)") { Enabled = false });
             menu.Items.Add(mc);
             ToolStripMenuItem mn = new ToolStripMenuItem("Nền");
             for (int i = 0; i < TenNen.Length; i++)
@@ -298,7 +339,7 @@ namespace LichAm
             });
             tc.Checked = trenCung;
             menu.Items.Add(tc);
-            ToolStripMenuItem kh = new ToolStripMenuItem("Khoá vị trí", null, delegate { khoa = !khoa; Settings.Set("WidgetKhoa", khoa ? 1 : 0); });
+            ToolStripMenuItem kh = new ToolStripMenuItem("Khoá vị trí", null, delegate { khoa = !khoa; Settings.Set("WidgetKhoa", khoa ? 1 : 0); Ve(); });
             kh.Checked = khoa;
             menu.Items.Add(kh);
             menu.Items.Add("Về góc phải màn hình", null, delegate { viTri = ChoMacDinh(); LuuViTri(); Ve(); });
@@ -320,7 +361,14 @@ namespace LichAm
         void Ve()
         {
             if (!IsHandleCreated) return;
-            using (Bitmap b = TaoAnh(DateTime.Now)) DatAnh(b);
+            using (Bitmap b = TaoAnh(DateTime.Now))
+            {
+                // Đổi khổ, đổi cỡ làm widget tràn ra ngoài màn hình thì đẩy vào trong.
+                Rectangle wa = Screen.FromPoint(new Point(viTri.X + 20, viTri.Y + 20)).WorkingArea;
+                int x = Math.Max(wa.Left, Math.Min(viTri.X, wa.Right - b.Width)), y = Math.Max(wa.Top, Math.Min(viTri.Y, wa.Bottom - b.Height));
+                if (x != viTri.X || y != viTri.Y) { viTri = new Point(x, y); if (Visible) LuuViTri(); }
+                DatAnh(b);
+            }
         }
 
         class Dong
@@ -329,11 +377,11 @@ namespace LichAm
             public Dong(DateTime d, string t, Color c) { Ngay = d; Ten = t; Mau = c; }
         }
 
-        // Ngày lễ, sự kiện hôm nay và 30 ngày tới, gần trước xa sau.
-        static List<Dong> SapToi(DateTime hom, Color le, int toiDa)
+        // Ngày lễ, sự kiện từ hôm nay tới soNgay ngày sau, gần trước xa sau.
+        static List<Dong> SapToi(DateTime hom, Color le, int toiDa, int soNgay)
         {
             List<Dong> r = new List<Dong>();
-            for (int n = 0; n <= 30 && r.Count < toiDa; n++)
+            for (int n = 0; n <= soNgay && r.Count < toiDa; n++)
             {
                 DateTime d = hom.AddDays(n);
                 LunarDate l = Lunar.FromSolar(d);
@@ -346,126 +394,51 @@ namespace LichAm
             return r;
         }
 
+        static string Khi(int n) { return n == 0 ? "Hôm nay" : n == 1 ? "Ngày mai" : "Còn " + n + " ngày"; }
+
+        // Mọi thứ cần để vẽ một lần: tỉ lệ, màu, phông và danh sách việc vẽ (đo trước, vẽ sau khi biết cỡ ảnh).
+        class Nen
+        {
+            public float u; public bool trong; public Theme th;
+            public Color chu, phu, le;
+            public Font fGio, fTieuDe, fSo, fThang, fChu, fNho, fDo, fRatNho;
+            public readonly List<Action<Graphics>> ve = new List<Action<Graphics>>();
+            public void Them(Action<Graphics> a) { ve.Add(a); }
+        }
+
+        static void ve_vach(Nen c, float x1, float x2, float y)
+        {
+            Color m = Color.FromArgb(c.trong ? 110 : 255, c.trong ? Color.White : c.th.Border);
+            float u = c.u;
+            c.Them(delegate(Graphics g) { using (Pen p = new Pen(m, Math.Max(1f, u))) g.DrawLine(p, x1, y, x2, y); });
+        }
+
         /// Vẽ toàn bộ widget cho thời điểm now (dùng riêng được để chụp thử).
         internal Bitmap TaoAnh(DateTime now)
         {
-            float u = U;
-            Theme th = Theme.Current();
-            bool trong = nen == 3;
-            Color chu = trong ? Color.White : th.Text, phu = trong ? Color.FromArgb(225, 225, 225) : th.SubText;
-            Color le = trong ? Color.FromArgb(255, 170, 120) : th.Holiday;
-            DateTime hom = now.Date;
-            LunarDate l = Lunar.FromSolar(hom);
-            int jd = Lunar.JdFromDate(hom);
-            bool dacBiet = l.Day == 1 || l.Day == 15;
-            Color mauSo = dacBiet ? (th.Dark || trong ? Color.FromArgb(255, 110, 90) : Color.FromArgb(200, 50, 35)) : (trong ? Color.FromArgb(150, 205, 255) : th.Accent);
+            Nen c = new Nen();
+            float u = c.u = U;
+            Theme th = c.th = Theme.Current();
+            bool trong = c.trong = nen == 3;
+            c.chu = trong ? Color.White : th.Text;
+            c.phu = trong ? Color.FromArgb(225, 225, 225) : th.SubText;
+            c.le = trong ? Color.FromArgb(255, 170, 120) : th.Holiday;
+            c.fGio = F("Semibold", 38 * u); c.fTieuDe = F("Semibold", 15 * u); c.fSo = F("Semibold", 64 * u); c.fThang = F("Semibold", 16 * u);
+            c.fChu = F("", 13 * u); c.fNho = F("", 12 * u); c.fDo = F("Semibold", 20 * u); c.fRatNho = F("", 10.5f * u);
 
-            float w = 300 * u, pad = 16 * u, iw = w - 2 * pad;
-            Font fGio = F("Semibold", 38 * u), fTieuDe = F("Semibold", 15 * u), fSo = F("Semibold", 64 * u), fThang = F("Semibold", 16 * u),
-                fChu = F("", 13 * u), fNho = F("", 12 * u), fDo = F("Semibold", 20 * u);
-            List<Action<Graphics>> ve = new List<Action<Graphics>>();
-            float y = pad - 2 * u;
-
-            // Đồng hồ và thứ, ngày dương
-            if ((hien & HienDongHo) != 0)
-            {
-                string gio = now.ToString("HH:mm");
-                float yg = y;
-                ve.Add(delegate(Graphics g) { Chu(g, gio, fGio, chu, new RectangleF(pad - 3 * u, yg, iw, 52 * u), trong); });
-                y += 50 * u;
-            }
-            string tieuDe = ThuDai[(int)hom.DayOfWeek] + ", " + hom.ToString("dd/MM/yyyy");
-            float yt = y;
-            ve.Add(delegate(Graphics g) { Chu(g, tieuDe, fTieuDe, chu, new RectangleF(pad, yt, iw, 22 * u), trong); });
-            y += 26 * u;
-
-            // Khối ngày âm: số lớn bên trái, tháng, năm, can chi bên phải
-            string so = l.Day.ToString();
-            float soW;
-            using (Bitmap t = new Bitmap(1, 1)) using (Graphics g = Graphics.FromImage(t)) soW = Math.Max(g.MeasureString(so, fSo, PointF.Empty, StringFormat.GenericTypographic).Width, 34 * u);
-            float ys = y, xr = pad + soW + 14 * u, wr = w - pad - xr;
-            string thang = "Tháng " + l.Month + (l.Leap ? " nhuận" : "") + " âm lịch";
-            string nam = "Năm " + Lunar.CanChiNam(l.Year) + (dacBiet ? (l.Day == 1 ? " · mùng 1" : " · ngày rằm") : "");
-            bool cc = (hien & HienCanChi) != 0;
-            string canChi = "Ngày " + Lunar.CanChiNgay(jd) + " · tháng " + Lunar.CanChiThang(l.Month, l.Year);
-            ve.Add(delegate(Graphics g)
-            {
-                Chu(g, so, fSo, mauSo, new RectangleF(pad - 4 * u, ys - 8 * u, soW + 12 * u, 80 * u), trong);
-                float yy = ys + 4 * u;
-                Chu(g, thang, fThang, chu, new RectangleF(xr, yy, wr, 24 * u), trong); yy += 24 * u;
-                Chu(g, nam, fChu, phu, new RectangleF(xr, yy, wr, 20 * u), trong); yy += 20 * u;
-                if (cc) Chu(g, canChi, fNho, phu, new RectangleF(xr, yy, wr, 36 * u), trong, true);
-            });
-            float cao = 4 * u + 24 * u + 20 * u + (cc ? DoCao(canChi, fNho, wr) : 0);
-            y += Math.Max(72 * u, cao) + 6 * u;
-
-            bool coVach = false;
-            Action vach = delegate
-            {
-                float yv = y + 2 * u;
-                ve.Add(delegate(Graphics g) { using (Pen p = new Pen(Color.FromArgb(trong ? 110 : 255, trong ? Color.White : th.Border), Math.Max(1f, u))) g.DrawLine(p, pad, yv, w - pad, yv); });
-                y += 10 * u; coVach = true;
-            };
-
-            // Hoàng đạo và giờ tốt
-            if ((hien & HienGioTot) != 0)
-            {
-                vach();
-                bool tot = Almanac.HoangDao(jd, l);
-                string ngay = (tot ? "Ngày hoàng đạo" : "Ngày hắc đạo") + " · " + Almanac.TenThan(jd, l);
-                List<string> gs = Almanac.GioHoangDao(jd);
-                for (int i = 0; i < gs.Count; i++) gs[i] = gs[i].Substring(0, gs[i].IndexOf(' '));   // bỏ phần giờ: "Tý (23–1h)" -> "Tý"
-                string gio = "Giờ tốt: " + string.Join(", ", gs.ToArray());
-                float y1 = y, h2 = DoCao(gio, fNho, iw);
-                Color mt = tot ? (trong ? Color.FromArgb(130, 230, 140) : TotMau) : phu;
-                ve.Add(delegate(Graphics g)
-                {
-                    Chu(g, ngay, fChu, mt, new RectangleF(pad, y1, iw, 20 * u), trong);
-                    Chu(g, gio, fNho, phu, new RectangleF(pad, y1 + 20 * u, iw, h2 + 2 * u), trong, true);
-                });
-                y += 20 * u + h2 + 4 * u;
-            }
-
-            // Ngày lễ, sự kiện sắp tới
-            if ((hien & HienSuKien) != 0)
-            {
-                List<Dong> ds = SapToi(hom, le, 4);
-                if (ds.Count > 0)
-                {
-                    if (!coVach || (hien & HienGioTot) == 0) vach(); else y += 2 * u;
-                    foreach (Dong d in ds)
-                    {
-                        int n = (d.Ngay - hom).Days;
-                        string khi = n == 0 ? "Hôm nay" : n == 1 ? "Ngày mai" : "Còn " + n + " ngày";
-                        float y1 = y; Dong x = d;
-                        ve.Add(delegate(Graphics g)
-                        {
-                            using (SolidBrush br = new SolidBrush(x.Mau)) g.FillEllipse(br, pad + 1 * u, y1 + 7 * u, 7 * u, 7 * u);
-                            Chu(g, khi, fNho, n == 0 ? chu : phu, new RectangleF(pad + 14 * u, y1 + 1 * u, 74 * u, 20 * u), trong);
-                            Chu(g, x.Ten, fNho, chu, new RectangleF(pad + 88 * u, y1 + 1 * u, iw - 88 * u, 20 * u), trong);
-                        });
-                        y += 21 * u;
-                    }
-                }
-            }
-
-            // Thời tiết hiện tại (số liệu trong 6 giờ gần nhất)
+            float pad = 16 * u, wTrai = 300 * u, w = kho == 0 ? wTrai : 600 * u;
             WeatherData wx = Weather.Data;
-            if ((hien & HienThoiTiet) != 0 && Weather.HasPlace && wx != null && (now - wx.Fetched).TotalHours < 6)
+            bool coThoiTiet = (hien & HienThoiTiet) != 0 && Weather.HasPlace && wx != null && (now - wx.Fetched).TotalHours < 6;
+            bool bieuDo = kho == 2 && coThoiTiet;
+            float yTrai = CotTrai(c, now, pad, wTrai - 2 * pad, pad - 2 * u, kho == 0, coThoiTiet && !bieuDo);
+            float y = yTrai;
+            if (kho > 0)
             {
-                vach();
-                float y1 = y;
-                string mota = Weather.MoTa(wx.Code), noiXem = Weather.Place, doC = Math.Round(wx.Temp) + "°";
-                bool toi = th.Dark || trong;
-                ve.Add(delegate(Graphics g)
-                {
-                    Weather.DrawIcon(g, new RectangleF(pad, y1, 34 * u, 34 * u), wx.Code, wx.IsDay, toi);
-                    Chu(g, doC, fDo, chu, new RectangleF(pad + 42 * u, y1 + 2 * u, 60 * u, 30 * u), trong);
-                    Chu(g, mota, fChu, chu, new RectangleF(pad + 100 * u, y1, iw - 100 * u, 18 * u), trong);
-                    Chu(g, noiXem, fNho, phu, new RectangleF(pad + 100 * u, y1 + 17 * u, iw - 100 * u, 18 * u), trong);
-                });
-                y += 38 * u;
+                float xp = wTrai + 4 * u;
+                c.Them(delegate(Graphics g) { using (Pen p = new Pen(Color.FromArgb(c.trong ? 90 : 160, c.trong ? Color.White : c.th.Border), Math.Max(1f, u))) g.DrawLine(p, wTrai - 6 * u, pad, wTrai - 6 * u, yTrai - 10 * u); });
+                y = Math.Max(y, CotPhai(c, now.Date, xp, w - pad - xp, pad, kho == 2 ? 9 : 6));
             }
+            if (bieuDo) y = PhanThoiTiet(c, now, wx, pad, w - 2 * pad, y);
             y += pad - 4 * u;
 
             int W = (int)Math.Ceiling(w), H = (int)Math.Ceiling(y);
@@ -480,10 +453,287 @@ namespace LichAm
                     using (SolidBrush b = new SolidBrush(trong ? Color.FromArgb(1, 0, 0, 0) : Color.FromArgb(DoDam[nen], th.Back))) g.FillPath(b, p);
                     if (!trong) using (Pen pen = new Pen(Color.FromArgb(Math.Min(255, DoDam[nen] + 20), th.Border), 1f)) g.DrawPath(pen, p);
                 }
-                foreach (Action<Graphics> a in ve) a(g);
+                foreach (Action<Graphics> a in c.ve) a(g);
+                // Góc kéo đổi khổ: ba chấm mờ ở góc dưới phải
+                if (!khoa)
+                    using (SolidBrush b = new SolidBrush(Color.FromArgb(trong ? 150 : 110, trong ? Color.White : th.SubText)))
+                        for (int i = 0; i < 3; i++)
+                            for (int j = 0; j <= i; j++)
+                                g.FillEllipse(b, W - (7 + 4.5f * j) * u, H - (7 + 4.5f * (i - j)) * u, 2.2f * u, 2.2f * u);
             }
-            foreach (Font f in new[] { fGio, fTieuDe, fSo, fThang, fChu, fNho, fDo }) f.Dispose();
+            foreach (Font f in new[] { c.fGio, c.fTieuDe, c.fSo, c.fThang, c.fChu, c.fNho, c.fDo, c.fRatNho }) f.Dispose();
             return bmp;
+        }
+
+        // Cột chính: giờ, thứ ngày, ngày âm lớn, can chi, giờ tốt; khổ gọn có thêm sự kiện và thời tiết ngắn.
+        float CotTrai(Nen c, DateTime now, float x, float iw, float y, bool coSuKien, bool coThoiTiet)
+        {
+            float u = c.u; bool trong = c.trong; Theme th = c.th; Color chu = c.chu, phu = c.phu;
+            DateTime hom = now.Date;
+            LunarDate l = Lunar.FromSolar(hom);
+            int jd = Lunar.JdFromDate(hom);
+            bool dacBiet = l.Day == 1 || l.Day == 15;
+            Color mauSo = dacBiet ? (th.Dark || trong ? Color.FromArgb(255, 110, 90) : Color.FromArgb(200, 50, 35)) : (trong ? Color.FromArgb(150, 205, 255) : th.Accent);
+
+            if ((hien & HienDongHo) != 0)
+            {
+                string gio = now.ToString("HH:mm");
+                float yg = y;
+                c.Them(delegate(Graphics g) { Chu(g, gio, c.fGio, chu, new RectangleF(x - 3 * u, yg, iw, 52 * u), trong); });
+                y += 50 * u;
+            }
+            string tieuDe = ThuDai[(int)hom.DayOfWeek] + ", " + hom.ToString("dd/MM/yyyy");
+            float yt = y;
+            c.Them(delegate(Graphics g) { Chu(g, tieuDe, c.fTieuDe, chu, new RectangleF(x, yt, iw, 22 * u), trong); });
+            y += 26 * u;
+
+            string so = l.Day.ToString();
+            float soW;
+            using (Bitmap t = new Bitmap(1, 1)) using (Graphics g = Graphics.FromImage(t)) soW = Math.Max(g.MeasureString(so, c.fSo, PointF.Empty, StringFormat.GenericTypographic).Width, 34 * u);
+            float ys = y, xr = x + soW + 14 * u, wr = x + iw - xr;
+            string thang = "Tháng " + l.Month + (l.Leap ? " nhuận" : "") + " âm lịch";
+            string nam = "Năm " + Lunar.CanChiNam(l.Year) + (dacBiet ? (l.Day == 1 ? " · mùng 1" : " · ngày rằm") : "");
+            bool cc = (hien & HienCanChi) != 0;
+            string canChi = "Ngày " + Lunar.CanChiNgay(jd) + " · tháng " + Lunar.CanChiThang(l.Month, l.Year);
+            c.Them(delegate(Graphics g)
+            {
+                Chu(g, so, c.fSo, mauSo, new RectangleF(x - 4 * u, ys - 8 * u, soW + 12 * u, 80 * u), trong);
+                float yy = ys + 4 * u;
+                Chu(g, thang, c.fThang, chu, new RectangleF(xr, yy, wr, 24 * u), trong); yy += 24 * u;
+                Chu(g, nam, c.fChu, phu, new RectangleF(xr, yy, wr, 20 * u), trong); yy += 20 * u;
+                if (cc) Chu(g, canChi, c.fNho, phu, new RectangleF(xr, yy, wr, 36 * u), trong, true);
+            });
+            float cao = 4 * u + 24 * u + 20 * u + (cc ? DoCao(canChi, c.fNho, wr) : 0);
+            y += Math.Max(72 * u, cao) + 6 * u;
+
+            if ((hien & HienGioTot) != 0)
+            {
+                ve_vach(c, x, x + iw, y + 2 * u); y += 10 * u;
+                bool tot = Almanac.HoangDao(jd, l);
+                string ngay = (tot ? "Ngày hoàng đạo" : "Ngày hắc đạo") + " · " + Almanac.TenThan(jd, l);
+                List<string> gs = Almanac.GioHoangDao(jd);
+                for (int i = 0; i < gs.Count; i++) gs[i] = gs[i].Substring(0, gs[i].IndexOf(' '));   // "Tý (23–1h)" -> "Tý"
+                string gio = "Giờ tốt: " + string.Join(", ", gs.ToArray());
+                float y1 = y, h2 = DoCao(gio, c.fNho, iw);
+                Color mt = tot ? (trong ? Color.FromArgb(130, 230, 140) : TotMau) : phu;
+                c.Them(delegate(Graphics g)
+                {
+                    Chu(g, ngay, c.fChu, mt, new RectangleF(x, y1, iw, 20 * u), trong);
+                    Chu(g, gio, c.fNho, phu, new RectangleF(x, y1 + 20 * u, iw, h2 + 2 * u), trong, true);
+                });
+                y += 20 * u + h2 + 4 * u;
+            }
+
+            // Khổ rộng: cột chính có chỗ, thêm tiết khí và số ngày đến Tết.
+            if (!coSuKien)
+            {
+                ve_vach(c, x, x + iw, y + 2 * u); y += 10 * u;
+                string tiet = "Tiết " + Almanac.TietKhi[Almanac.TietKhiIndex(jd)];
+                DateTime tet = Lunar.ToSolar(1, 1, l.Year + 1, false);
+                int conTet = (tet - hom).Days;
+                string dongTet = "Tết " + Lunar.CanChiNam(l.Year + 1) + ": còn " + conTet + " ngày (" + tet.ToString("dd/MM/yyyy") + ")";
+                float y1 = y;
+                c.Them(delegate(Graphics g)
+                {
+                    Chu(g, tiet, c.fChu, chu, new RectangleF(x, y1, iw, 20 * u), trong);
+                    Chu(g, dongTet, c.fNho, phu, new RectangleF(x, y1 + 20 * u, iw, 20 * u), trong);
+                });
+                y += 42 * u;
+            }
+
+            if (coSuKien && (hien & HienSuKien) != 0)
+            {
+                List<Dong> ds = SapToi(hom, c.le, 4, 30);
+                if (ds.Count > 0)
+                {
+                    if ((hien & HienGioTot) == 0) { ve_vach(c, x, x + iw, y + 2 * u); y += 10 * u; } else y += 2 * u;
+                    foreach (Dong d in ds) y = DongSuKien(c, d, hom, x, iw, y);
+                }
+            }
+
+            if (coThoiTiet)
+            {
+                WeatherData wx = Weather.Data;
+                ve_vach(c, x, x + iw, y + 2 * u); y += 10 * u;
+                float y1 = y;
+                string mota = Weather.MoTa(wx.Code), noiXem = Weather.Place, doC = Math.Round(wx.Temp) + "°";
+                bool toi = th.Dark || trong;
+                c.Them(delegate(Graphics g)
+                {
+                    Weather.DrawIcon(g, new RectangleF(x, y1, 34 * u, 34 * u), wx.Code, wx.IsDay, toi);
+                    Chu(g, doC, c.fDo, chu, new RectangleF(x + 42 * u, y1 + 2 * u, 60 * u, 30 * u), trong);
+                    Chu(g, mota, c.fChu, chu, new RectangleF(x + 100 * u, y1, iw - 100 * u, 18 * u), trong);
+                    Chu(g, noiXem, c.fNho, phu, new RectangleF(x + 100 * u, y1 + 17 * u, iw - 100 * u, 18 * u), trong);
+                });
+                y += 38 * u;
+            }
+            return y;
+        }
+
+        float DongSuKien(Nen c, Dong d, DateTime hom, float x, float iw, float y)
+        {
+            float u = c.u; bool trong = c.trong;
+            int n = (d.Ngay - hom).Days;
+            string khi = Khi(n);
+            Color chu = c.chu, phu = c.phu;
+            c.Them(delegate(Graphics g)
+            {
+                using (SolidBrush br = new SolidBrush(d.Mau)) g.FillEllipse(br, x + 1 * u, y + 7 * u, 7 * u, 7 * u);
+                Chu(g, khi, c.fNho, n == 0 ? chu : phu, new RectangleF(x + 14 * u, y + 1 * u, 74 * u, 20 * u), trong);
+                Chu(g, d.Ten, c.fNho, chu, new RectangleF(x + 88 * u, y + 1 * u, iw - 88 * u, 20 * u), trong);
+            });
+            return y + 21 * u;
+        }
+
+        // Cột thêm của khổ rộng: 7 ngày tới (ngày âm, hoàng đạo, lễ) và các sự kiện xa hơn.
+        float CotPhai(Nen c, DateTime hom, float x, float iw, float y, int soSuKien)
+        {
+            float u = c.u; bool trong = c.trong; Theme th = c.th; Color chu = c.chu, phu = c.phu;
+            Color tot = trong ? Color.FromArgb(130, 230, 140) : TotMau, cn = trong ? Color.FromArgb(255, 150, 140) : th.Sunday;
+            float yt = y;
+            c.Them(delegate(Graphics g) { Chu(g, "7 ngày tới", c.fTieuDe, chu, new RectangleF(x, yt, iw, 22 * u), trong); });
+            y += 26 * u;
+            for (int n = 1; n <= 7; n++)
+            {
+                DateTime d = hom.AddDays(n);
+                LunarDate l = Lunar.FromSolar(d);
+                int jd = Lunar.JdFromDate(d);
+                bool hd = Almanac.HoangDao(jd, l);
+                List<string> ten = new List<string>();
+                foreach (UserEvent ue in EventStore.On(d, l)) ten.Add(ue.Name);
+                bool coSk = ten.Count > 0;
+                ten.AddRange(Holidays.Get(d, l));
+                if (l.Day == 1 || l.Day == 15) ten.Add(l.Day == 1 ? "Mùng 1" : "Rằm");
+                string thu = ThuNgan[(int)d.DayOfWeek] + " " + d.ToString("dd/MM");
+                string am = l.Day + "/" + l.Month + (l.Leap ? "n" : "");
+                string ghi = string.Join(" · ", ten.ToArray());
+                Color mGhi = coSk ? SuKienMau : c.le;
+                bool chuNhat = d.DayOfWeek == DayOfWeek.Sunday || Holidays.IsDayOff(d, l);
+                float y1 = y;
+                c.Them(delegate(Graphics g)
+                {
+                    Chu(g, thu, c.fNho, chuNhat ? cn : chu, new RectangleF(x, y1, 70 * u, 20 * u), trong);
+                    Chu(g, am, c.fNho, phu, new RectangleF(x + 70 * u, y1, 46 * u, 20 * u), trong);
+                    if (hd) using (SolidBrush b = new SolidBrush(tot)) g.FillRectangle(b, x + 70 * u, y1 + 17 * u, 12 * u, 2 * u);
+                    if (ghi.Length > 0) Chu(g, ghi, c.fNho, mGhi, new RectangleF(x + 118 * u, y1, iw - 118 * u, 20 * u), trong);
+                });
+                y += 21 * u;
+            }
+            if ((hien & HienSuKien) != 0)
+            {
+                // Sự kiện từ hôm nay đến 60 ngày tới (bỏ những cái đã nằm trong 7 ngày ở trên, trừ hôm nay).
+                List<Dong> ds = SapToi(hom, c.le, 40, 60);
+                ds.RemoveAll(delegate(Dong d) { int n = (d.Ngay - hom).Days; return n >= 1 && n <= 7; });
+                if (ds.Count > soSuKien) ds.RemoveRange(soSuKien, ds.Count - soSuKien);
+                if (ds.Count > 0)
+                {
+                    y += 6 * u;
+                    float yh = y;
+                    c.Them(delegate(Graphics g) { Chu(g, "Ngày lễ, sự kiện", c.fTieuDe, chu, new RectangleF(x, yh, iw, 22 * u), trong); });
+                    y += 26 * u;
+                    foreach (Dong d in ds) y = DongSuKien(c, d, hom, x, iw, y);
+                }
+            }
+            return y;
+        }
+
+        static readonly string[] ThuNgan = { "CN", "T2", "T3", "T4", "T5", "T6", "T7" };
+        static readonly Color NhietMau = Color.FromArgb(230, 120, 30), MuaMau = Color.FromArgb(40, 130, 215);
+
+        // Phần thời tiết của khổ lớn: hiện tại, biểu đồ 24 giờ (nhiệt độ, khả năng mưa) và dự báo 7 ngày.
+        float PhanThoiTiet(Nen c, DateTime now, WeatherData wx, float x, float iw, float y)
+        {
+            float u = c.u; bool trong = c.trong; Theme th = c.th; Color chu = c.chu, phu = c.phu;
+            bool toi = th.Dark || trong;
+            Color nhiet = trong ? Color.FromArgb(255, 170, 90) : NhietMau, mua = trong ? Color.FromArgb(120, 190, 255) : MuaMau;
+            ve_vach(c, x, x + iw, y + 2 * u); y += 12 * u;
+
+            float y0 = y;
+            int hi = wx.HourIndex(now);
+            string mota = Weather.MoTa(wx.Code) + " · " + Weather.Place;
+            string phuDe = "Cảm giác " + Math.Round(wx.Feels) + "° · Ẩm " + Math.Round(wx.Humidity) + "%" + (hi >= 0 ? " · Mưa " + wx.HourRain[hi] + "%" : "") + " · Open-Meteo " + wx.Fetched.ToString("HH:mm");
+            string doC = Math.Round(wx.Temp) + "°";
+            c.Them(delegate(Graphics g)
+            {
+                Weather.DrawIcon(g, new RectangleF(x, y0, 38 * u, 38 * u), wx.Code, wx.IsDay, toi);
+                Chu(g, doC, c.fDo, chu, new RectangleF(x + 46 * u, y0 + 3 * u, 60 * u, 30 * u), trong);
+                Chu(g, mota, c.fChu, chu, new RectangleF(x + 104 * u, y0, iw - 104 * u, 20 * u), trong);
+                Chu(g, phuDe, c.fNho, phu, new RectangleF(x + 104 * u, y0 + 19 * u, iw - 104 * u, 20 * u), trong);
+            });
+            y += 46 * u;
+
+            // Biểu đồ 24 giờ: đường nhiệt độ ở trên, cột khả năng mưa ở dưới, chung trục giờ, ghi số mỗi 3 giờ.
+            int first = hi, n = first < 0 ? 0 : Math.Min(25, wx.HourTime.Length - first);
+            if (n >= 2)
+            {
+                float yTop = y + 16 * u, yTemp1 = y + 70 * u, yAxis = y + 112 * u, rainH = 30 * u;
+                float x0 = x + 12 * u, step = (iw - 24 * u) / (n - 1);
+                double lo = double.MaxValue, hiT = double.MinValue;
+                for (int i = 0; i < n; i++) { double t = wx.HourTemp[first + i]; lo = Math.Min(lo, t); hiT = Math.Max(hiT, t); }
+                if (hiT - lo < 4) { double mid = (hiT + lo) / 2; lo = mid - 2; hiT = mid + 2; }
+                PointF[] pts = new PointF[n];
+                for (int i = 0; i < n; i++) pts[i] = new PointF(x0 + i * step, (float)(yTemp1 - (wx.HourTemp[first + i] - lo) / (hiT - lo) * (yTemp1 - yTop)));
+                double[] temp = wx.HourTemp, rain = wx.HourRain; DateTime[] gio = wx.HourTime;
+                Color truc = trong ? Color.FromArgb(110, 255, 255, 255) : th.Border;
+                c.Them(delegate(Graphics g)
+                {
+                    using (Pen p = new Pen(truc, Math.Max(1f, u))) g.DrawLine(p, x, yAxis, x + iw, yAxis);
+                    for (int i = 0; i < n; i++)
+                    {
+                        float bw = Math.Max(2f, step - 3 * u), bh = (float)(rain[first + i] / 100 * rainH);
+                        if (bh >= 1) using (SolidBrush b = new SolidBrush(mua)) g.FillRectangle(b, pts[i].X - bw / 2, yAxis - bh, bw, bh);
+                    }
+                    using (Pen p = new Pen(nhiet, Math.Max(2f, 2f * u))) { p.LineJoin = LineJoin.Round; g.DrawLines(p, pts); }
+                    using (StringFormat giua = new StringFormat())
+                    {
+                        giua.Alignment = StringAlignment.Center;
+                        for (int i = 0; i < n; i += 3)
+                        {
+                            using (SolidBrush b = new SolidBrush(nhiet)) g.FillEllipse(b, pts[i].X - 3 * u, pts[i].Y - 3 * u, 6 * u, 6 * u);
+                            ChuGiua(g, Math.Round(temp[first + i]) + "°", c.fRatNho, chu, new RectangleF(pts[i].X - 20 * u, pts[i].Y - 18 * u, 40 * u, 16 * u), trong);
+                            double r = rain[first + i];
+                            if (r >= 10) ChuGiua(g, r + "%", c.fRatNho, mua, new RectangleF(pts[i].X - 20 * u, yAxis - (float)(r / 100 * rainH) - 15 * u, 40 * u, 14 * u), trong);
+                            ChuGiua(g, i == 0 ? "Bây giờ" : gio[first + i].Hour + "h", c.fRatNho, phu, new RectangleF(pts[i].X - 24 * u, yAxis + 3 * u, 48 * u, 15 * u), trong);
+                        }
+                    }
+                });
+                y = yAxis + 22 * u;
+            }
+
+            // Dự báo các ngày: mỗi ngày một cột (thứ, hình, cao nhất, thấp nhất, mưa).
+            List<int> ngay = new List<int>();
+            for (int i = 0; i < wx.DayTime.Length && ngay.Count < 7; i++) if (wx.DayTime[i] >= now.Date) ngay.Add(i);
+            if (ngay.Count > 0)
+            {
+                float cw = iw / ngay.Count, y1 = y + 4 * u;
+                c.Them(delegate(Graphics g)
+                {
+                    for (int k = 0; k < ngay.Count; k++)
+                    {
+                        int i = ngay[k];
+                        DateTime d = wx.DayTime[i];
+                        float cx = x + k * cw;
+                        string ten = d == now.Date ? "Hôm nay" : ThuNgan[(int)d.DayOfWeek] + " " + d.Day + "/" + d.Month;
+                        ChuGiua(g, ten, c.fRatNho, d.DayOfWeek == DayOfWeek.Sunday ? (trong ? Color.FromArgb(255, 150, 140) : th.Sunday) : phu, new RectangleF(cx, y1, cw, 16 * u), trong);
+                        Weather.DrawIcon(g, new RectangleF(cx + cw / 2 - 13 * u, y1 + 17 * u, 26 * u, 26 * u), (int)wx.DayCode[i], true, toi);
+                        ChuGiua(g, Math.Round(wx.DayMax[i]) + "° / " + Math.Round(wx.DayMin[i]) + "°", c.fNho, chu, new RectangleF(cx, y1 + 45 * u, cw, 18 * u), trong);
+                        ChuGiua(g, "Mưa " + wx.DayRain[i] + "%", c.fRatNho, mua, new RectangleF(cx, y1 + 63 * u, cw, 16 * u), trong);
+                    }
+                });
+                y = y1 + 80 * u;
+            }
+            return y;
+        }
+
+        static void ChuGiua(Graphics g, string s, Font f, Color c, RectangleF r, bool bong)
+        {
+            using (StringFormat sf = new StringFormat())
+            {
+                sf.Alignment = StringAlignment.Center;
+                sf.FormatFlags = StringFormatFlags.NoWrap; sf.Trimming = StringTrimming.EllipsisCharacter;
+                if (bong) using (SolidBrush b = new SolidBrush(Color.FromArgb(170, 0, 0, 0))) g.DrawString(s, f, b, new RectangleF(r.X + 1, r.Y + 1, r.Width, r.Height), sf);
+                using (SolidBrush b = new SolidBrush(c)) g.DrawString(s, f, b, r, sf);
+            }
         }
 
         static Font F(string kieu, float px)

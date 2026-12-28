@@ -196,6 +196,8 @@ static class ChupGiaoDien
     static void Widget()
     {
         XoaCaiDatWidget();
+        Ok(new WidgetForm().TaoAnh(DateTime.Now).Width > 500, "Lần đầu chạy: widget ở khổ lớn (hai cột)");
+        Settings.Set("WidgetKho", 0);   // các bước sau thử ở khổ gọn cho vừa màn hình máy thử
         WidgetForm w = new WidgetForm();
         int bam = 0;
         w.Clicked += delegate { bam++; };
@@ -223,6 +225,28 @@ static class ChupGiaoDien
         Dat(w, "nen", 0); Dat(w, "hien", 0); ChupWidget(w, "13d-widget-gon");
         Ok(w.TaoAnh(DateTime.Now).Height < w.Height, "Tắt bớt nội dung thì widget thấp lại");
         Dat(w, "hien", 31); Dat(w, "nen", 1);
+
+        // Khổ: rộng thêm cột 7 ngày tới, lớn thêm biểu đồ thời tiết
+        int caoGon = w.Height;
+        Goi(w, "DatKho", 1); Cho(200);
+        int caoRong = w.Height;
+        Ok(w.Width >= 590 && Settings.Get("WidgetKho", -1) == 1, "Khổ rộng: hai cột, rộng " + w.Width + ", cao " + caoRong + " (gọn cao " + caoGon + ")");
+        ChupWidget(w, "13e-widget-kho-rong");
+        Goi(w, "DatKho", 2); Cho(200);
+        Ok(w.Height > caoRong + 150, "Khổ lớn: thêm biểu đồ thời tiết và dự báo 7 ngày, cao " + w.Height);
+        Ok(wa.Contains(w.Bounds) || w.Height > wa.Height, "Khổ lớn vẫn nằm trong màn hình: " + w.Bounds);
+        ChupWidget(w, "13f-widget-kho-lon");
+        using (Bitmap b = ChupManHinh(w.Bounds)) b.Save(Path.Combine(dir, "13g-widget-kho-lon-tren-man-hinh.png"));
+        Dat(w, "nen", 3); ChupWidget(w, "13h-widget-kho-lon-trong-suot"); Dat(w, "nen", 1);
+        Goi(w, "DatKho", 0); Cho(200);
+        // Kéo góc dưới phải ra thì khổ to lên
+        Goi(w, "OnMouseDown", new MouseEventArgs(MouseButtons.Left, 1, w.Width - 5, w.Height - 5, 0));
+        SetCursorPos(w.Left + 640, w.Top + 300); Cho(50);
+        Goi(w, "OnMouseMove", new MouseEventArgs(MouseButtons.Left, 0, 640, 300, 0));
+        Goi(w, "OnMouseUp", new MouseEventArgs(MouseButtons.Left, 1, 640, 300, 0));
+        Ok(Settings.Get("WidgetKho", -1) == 1 && w.Width >= 590 && bam == 1, "Kéo góc dưới phải ra: chuyển sang khổ rộng, không mở lịch");
+        Goi(w, "DatKho", 0); Cho(200);
+
         Point moi = new Point(wa.Left + 100, wa.Top + 120);
         Dat(w, "viTri", moi); Goi(w, "LuuViTri"); Goi(w, "Ve"); Cho(200);
         Ok(w.Location == moi, "Đặt widget chỗ khác: " + w.Location);
