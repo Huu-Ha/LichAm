@@ -185,7 +185,7 @@ static class ChupGiaoDien
     {
         string sai = "";
         foreach (float u in new[] { 0.6f, 0.8f, 1f, 1.25f, 1.5f, 1.75f, 2f, 2.5f, 3f, 4.5f })
-            using (Font f = new Font("Segoe UI Semibold", 50 * u, GraphicsUnit.Pixel))
+            using (Font f = new Font("Segoe UI Semibold", 44 * u, GraphicsUnit.Pixel))
                 for (int ngay = 1; ngay <= 30; ngay++)
                 {
                     string so = ngay.ToString();

@@ -423,7 +423,7 @@ namespace LichAm
             c.chu = trong ? Color.White : th.Text;
             c.phu = trong ? Color.FromArgb(225, 225, 225) : th.SubText;
             c.le = trong ? Color.FromArgb(255, 170, 120) : th.Holiday;
-            c.fGio = F("Semibold", 38 * u); c.fTieuDe = F("Semibold", 15 * u); c.fSo = F("Semibold", 50 * u); c.fThang = F("Semibold", 16 * u);
+            c.fGio = F("Semibold", 38 * u); c.fTieuDe = F("Semibold", 15 * u); c.fSo = F("Semibold", 44 * u); c.fThang = F("Semibold", 16 * u);
             c.fChu = F("", 13 * u); c.fNho = F("", 12 * u); c.fDo = F("Semibold", 20 * u); c.fRatNho = F("", 10.5f * u);
 
             float pad = 16 * u, wTrai = 300 * u, w = kho == 0 ? wTrai : 600 * u;
@@ -482,28 +482,37 @@ namespace LichAm
                 c.Them(delegate(Graphics g) { Chu(g, gio, c.fGio, chu, new RectangleF(x - 3 * u, yg, iw, 52 * u), trong); });
                 y += 50 * u;
             }
-            string tieuDe = ThuDai[(int)hom.DayOfWeek] + ", " + hom.ToString("dd/MM/yyyy");
-            float yt = y;
-            c.Them(delegate(Graphics g) { Chu(g, tieuDe, c.fTieuDe, chu, new RectangleF(x, yt, iw, 22 * u), trong); });
-            y += 26 * u;
+            // Dương trên, âm dưới: hai số ngày cùng cỡ, chữ bên phải cùng một cột cho cân đối.
+            string soDuong = hom.Day.ToString(), so = l.Day.ToString();
+            float soW = Math.Max(Math.Max(DoRongSo(soDuong, c.fSo), DoRongSo(so, c.fSo)), 27 * u);
+            float xr = x + soW + 12 * u, wr = x + iw - xr, lech = 6 * u;   // lech: số canh giữa theo hai dòng chữ đầu bên phải
+            bool nghi = hom.DayOfWeek == DayOfWeek.Sunday || Holidays.IsDayOff(hom, l);
+            Color mauDuong = nghi ? (trong ? Color.FromArgb(255, 150, 140) : th.Sunday) : chu;
+            string thu = ThuDai[(int)hom.DayOfWeek], thangDuong = "Tháng " + hom.Month + " năm " + hom.Year;
+            float yd = y;
+            c.Them(delegate(Graphics g)
+            {
+                VeSo(g, soDuong, c.fSo, mauDuong, new PointF(x, yd - lech), trong);
+                Chu(g, thu, c.fThang, mauDuong, new RectangleF(xr, yd + 4 * u, wr, 24 * u), trong);
+                Chu(g, thangDuong, c.fChu, phu, new RectangleF(xr, yd + 28 * u, wr, 20 * u), trong);
+            });
+            y += 54 * u;
 
-            string so = l.Day.ToString();
-            float soW = Math.Max(DoRongSo(so, c.fSo), 27 * u);
-            float ys = y, xr = x + soW + 12 * u, wr = x + iw - xr;
+            float ys = y;
             string thang = "Tháng " + l.Month + (l.Leap ? " nhuận" : "") + " âm lịch";
             string nam = "Năm " + Lunar.CanChiNam(l.Year) + (dacBiet ? (l.Day == 1 ? " · mùng 1" : " · ngày rằm") : "");
             bool cc = (hien & HienCanChi) != 0;
             string canChi = "Ngày " + Lunar.CanChiNgay(jd) + " · tháng " + Lunar.CanChiThang(l.Month, l.Year);
             c.Them(delegate(Graphics g)
             {
-                VeSo(g, so, c.fSo, mauSo, new PointF(x, ys - 3 * u), trong);   // số canh giữa theo ba dòng tháng, năm, can chi
+                VeSo(g, so, c.fSo, mauSo, new PointF(x, ys - lech), trong);
                 float yy = ys + 4 * u;
                 Chu(g, thang, c.fThang, chu, new RectangleF(xr, yy, wr, 24 * u), trong); yy += 24 * u;
                 Chu(g, nam, c.fChu, phu, new RectangleF(xr, yy, wr, 20 * u), trong); yy += 20 * u;
                 if (cc) Chu(g, canChi, c.fNho, phu, new RectangleF(xr, yy, wr, 36 * u), trong, true);
             });
             float cao = 4 * u + 24 * u + 20 * u + (cc ? DoCao(canChi, c.fNho, wr) : 0);
-            y += Math.Max(56 * u, cao) + 6 * u;
+            y += Math.Max(48 * u, cao) + 6 * u;
 
             if ((hien & HienGioTot) != 0)
             {
