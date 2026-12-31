@@ -160,6 +160,7 @@ static class ChupGiaoDien
     }
 
     [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i);
+    [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint cmd);
     [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr h);
     [DllImport("user32.dll")] static extern int ReleaseDC(IntPtr h, IntPtr dc);
     [DllImport("gdi32.dll")] static extern bool BitBlt(IntPtr d, int x, int y, int w, int h, IntPtr s, int sx, int sy, uint op);
@@ -241,6 +242,15 @@ static class ChupGiaoDien
         Rectangle wa = Screen.PrimaryScreen.WorkingArea;
         Ok(w.Visible && wa.Contains(w.Bounds) && w.Width > 200 && w.Height > 150, "Widget hiện ở góc phải, gọn trong màn hình: " + w.Bounds);
         Ok((GetWindowLong(w.Handle, -20) & 8) == 0, "Mặc định widget nằm dưới các cửa sổ (không luôn trên cùng)");
+        IntPtr nen = WidgetForm.ManHinhNen();
+        if (nen == IntPtr.Zero) Console.WriteLine("CHÚ Ý: máy thử không có màn hình nền Explorer, bỏ qua thử thứ tự lớp");
+        else
+        {
+            Goi(w, "DatLop"); Goi(w, "DatLop");   // gọi lại nhiều lần như khi bấm, làm mới màn hình nền
+            bool tren = false;
+            for (IntPtr h = GetWindow(w.Handle, 2); h != IntPtr.Zero; h = GetWindow(h, 2)) if (h == nen) { tren = true; break; }
+            Ok(tren, "Widget nằm trên màn hình nền, không bị màn hình nền che");
+        }
         using (Bitmap b = ChupManHinh(new Rectangle(w.Left - 20, w.Top - 20, w.Width + 40, w.Height + 40)))
         {
             b.Save(Path.Combine(dir, "13-widget-tren-man-hinh.png"));

@@ -192,8 +192,34 @@ namespace LichAm
             else
             {
                 SetWindowPos(Handle, (IntPtr)(-2), 0, 0, 0, 0, 0x13);   // HWND_NOTOPMOST
-                SetWindowPos(Handle, (IntPtr)1, 0, 0, 0, 0, 0x13);      // HWND_BOTTOM
+                IntPtr cho = ChoNamDuoi();
+                if (cho != Handle) SetWindowPos(Handle, cho, 0, 0, 0, 0, 0x13);
             }
+        }
+
+        // Cửa sổ màn hình nền đang chứa biểu tượng: Progman, hoặc WorkerW khi Windows chuyển biểu tượng sang đó.
+        internal static IntPtr ManHinhNen()
+        {
+            IntPtr p = FindWindowEx(IntPtr.Zero, IntPtr.Zero, "Progman", null);
+            if (p != IntPtr.Zero && FindWindowEx(p, IntPtr.Zero, "SHELLDLL_DefView", null) != IntPtr.Zero) return p;
+            IntPtr w = IntPtr.Zero;
+            while ((w = FindWindowEx(IntPtr.Zero, w, "WorkerW", null)) != IntPtr.Zero)
+                if (FindWindowEx(w, IntPtr.Zero, "SHELLDLL_DefView", null) != IntPtr.Zero) return w;
+            return p;
+        }
+
+        // Chỗ đặt widget: ngay trên màn hình nền, dưới mọi cửa sổ khác. Không dùng HWND_BOTTOM vì màn hình nền
+        // cũng tự xuống đáy: hai bên giành đáy thì có lúc widget nằm dưới màn hình nền, bị che rồi mới hiện lại
+        // (thấy rõ khi bấm Làm mới màn hình nền). Trả về Handle nghĩa là widget đã đúng chỗ.
+        IntPtr ChoNamDuoi()
+        {
+            IntPtr nen = ManHinhNen();
+            if (nen == IntPtr.Zero) return (IntPtr)1;   // không có Explorer: HWND_BOTTOM
+            IntPtr tren = GetWindow(nen, 3);               // GW_HWNDPREV: cửa sổ ngay trên màn hình nền
+            if (tren == Handle) return Handle;
+            if (tren == IntPtr.Zero) return IntPtr.Zero;   // HWND_TOP
+            if ((GetWindowLong(tren, -20) & 8) != 0) return (IntPtr)(-2);   // trên đó chỉ có cửa sổ luôn trên cùng: HWND_NOTOPMOST
+            return tren;   // chèn ngay dưới cửa sổ đó, tức là ngay trên màn hình nền
         }
 
         void KhiDoiCuaSoChinh(IntPtr hook, uint ev, IntPtr hwnd, int obj, int child, uint thread, uint time)
@@ -287,7 +313,12 @@ namespace LichAm
             if (m.Msg == 0x46 && !trenCung && !noi)                // WM_WINDOWPOSCHANGING: giữ nằm dưới cùng
             {
                 WINDOWPOS wp = (WINDOWPOS)Marshal.PtrToStructure(m.LParam, typeof(WINDOWPOS));
-                if ((wp.flags & 0x4) == 0) { wp.after = (IntPtr)1; Marshal.StructureToPtr(wp, m.LParam, false); }   // không có SWP_NOZORDER
+                if ((wp.flags & 0x4) == 0)   // không có SWP_NOZORDER: đổi thành ngay trên màn hình nền
+                {
+                    IntPtr cho = ChoNamDuoi();
+                    if (cho == Handle) wp.flags |= 0x4; else wp.after = cho;
+                    Marshal.StructureToPtr(wp, m.LParam, false);
+                }
             }
             if (m.Msg == 0x2E0)   // WM_DPICHANGED: sang màn hình khác độ phóng chữ
             {
@@ -885,6 +916,9 @@ namespace LichAm
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
         [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
         [DllImport("user32.dll")] static extern bool ReleaseCapture();
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string title);
+        [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint cmd);
+        [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i);
         [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, int msg, IntPtr w, IntPtr l);
         [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr h);
         [DllImport("user32.dll")] static extern IntPtr GetDC(IntPtr h);
