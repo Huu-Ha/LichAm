@@ -180,6 +180,41 @@ static class ChupGiaoDien
     }
 
     // Ảnh widget đặt trên nền giả hình nền màn hình để xem nền mờ, trong suốt.
+    // Số ngày âm lớn của widget phải hiện đủ chữ số và nằm trong bề rộng đã đo, ở mọi cỡ chữ, độ phóng màn hình.
+    static void SoNgayDuChuSo()
+    {
+        string sai = "";
+        foreach (float u in new[] { 0.6f, 0.8f, 1f, 1.25f, 1.5f, 1.75f, 2f, 2.5f, 3f, 4.5f })
+            using (Font f = new Font("Segoe UI Semibold", 64 * u, GraphicsUnit.Pixel))
+                for (int ngay = 1; ngay <= 30; ngay++)
+                {
+                    string so = ngay.ToString();
+                    float rong = WidgetForm.DoRongSo(so, f);
+                    Rectangle ca = KhungSo(so, f, u), dau = KhungSo(so.Substring(0, 1), f, u);
+                    bool du = so.Length == 1 || ca.Width > dau.Width * 1.5;
+                    if (!du || ca.Right > 10 * u + rong + 2 * u) sai += " " + so + "@" + u + " (vẽ " + ca.Width + ", đo " + Math.Round(rong) + ")";
+                }
+        Ok(sai == "", "Widget: số ngày âm hiện đủ chữ số, không lấn sang chữ bên cạnh" + sai);
+    }
+
+    static Rectangle KhungSo(string so, Font f, float u)
+    {
+        using (Bitmap b = new Bitmap((int)(200 * u), (int)(100 * u), System.Drawing.Imaging.PixelFormat.Format32bppPArgb))
+        {
+            using (Graphics g = Graphics.FromImage(b))
+            {
+                g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAlias;
+                g.Clear(Color.Transparent);
+                WidgetForm.VeSo(g, so, f, Color.Black, new PointF(10 * u, 0), false);
+            }
+            int x0 = b.Width, x1 = -1, y0 = b.Height, y1 = -1;
+            for (int y = 0; y < b.Height; y++)
+                for (int x = 0; x < b.Width; x++)
+                    if (b.GetPixel(x, y).A > 40) { x0 = Math.Min(x0, x); x1 = Math.Max(x1, x); y0 = Math.Min(y0, y); y1 = Math.Max(y1, y); }
+            return x1 < 0 ? Rectangle.Empty : Rectangle.FromLTRB(x0, y0, x1 + 1, y1 + 1);
+        }
+    }
+
     static void ChupWidget(WidgetForm w, string ten)
     {
         using (Bitmap b = w.TaoAnh(DateTime.Now))
@@ -238,6 +273,9 @@ static class ChupGiaoDien
         ChupWidget(w, "13f-widget-kho-lon");
         using (Bitmap b = ChupManHinh(w.Bounds)) b.Save(Path.Combine(dir, "13g-widget-kho-lon-tren-man-hinh.png"));
         Dat(w, "nen", 3); ChupWidget(w, "13h-widget-kho-lon-trong-suot"); Dat(w, "nen", 1);
+        SoNgayDuChuSo();
+        foreach (DateTime d in new[] { new DateTime(2026, 12, 31, 16, 20, 0), new DateTime(2027, 1, 1, 0, 5, 0) })
+            using (Bitmap b = w.TaoAnh(d)) b.Save(Path.Combine(dir, "13i-widget-" + d.ToString("dd-MM-yyyy") + ".png"));
         Goi(w, "DatKho", 0); Cho(200);
         // Kéo góc dưới phải ra thì khổ to lên
         Goi(w, "OnMouseDown", new MouseEventArgs(MouseButtons.Left, 1, w.Width - 5, w.Height - 5, 0));

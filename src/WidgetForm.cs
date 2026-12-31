@@ -488,8 +488,7 @@ namespace LichAm
             y += 26 * u;
 
             string so = l.Day.ToString();
-            float soW;
-            using (Bitmap t = new Bitmap(1, 1)) using (Graphics g = Graphics.FromImage(t)) soW = Math.Max(g.MeasureString(so, c.fSo, PointF.Empty, StringFormat.GenericTypographic).Width, 34 * u);
+            float soW = Math.Max(DoRongSo(so, c.fSo), 34 * u);
             float ys = y, xr = x + soW + 14 * u, wr = x + iw - xr;
             string thang = "Tháng " + l.Month + (l.Leap ? " nhuận" : "") + " âm lịch";
             string nam = "Năm " + Lunar.CanChiNam(l.Year) + (dacBiet ? (l.Day == 1 ? " · mùng 1" : " · ngày rằm") : "");
@@ -497,7 +496,7 @@ namespace LichAm
             string canChi = "Ngày " + Lunar.CanChiNgay(jd) + " · tháng " + Lunar.CanChiThang(l.Month, l.Year);
             c.Them(delegate(Graphics g)
             {
-                Chu(g, so, c.fSo, mauSo, new RectangleF(x - 4 * u, ys - 8 * u, soW + 12 * u, 80 * u), trong);
+                VeSo(g, so, c.fSo, mauSo, new PointF(x, ys - 8 * u), trong);
                 float yy = ys + 4 * u;
                 Chu(g, thang, c.fThang, chu, new RectangleF(xr, yy, wr, 24 * u), trong); yy += 24 * u;
                 Chu(g, nam, c.fChu, phu, new RectangleF(xr, yy, wr, 20 * u), trong); yy += 20 * u;
@@ -733,6 +732,39 @@ namespace LichAm
                 sf.FormatFlags = StringFormatFlags.NoWrap; sf.Trimming = StringTrimming.EllipsisCharacter;
                 if (bong) using (SolidBrush b = new SolidBrush(Color.FromArgb(170, 0, 0, 0))) g.DrawString(s, f, b, new RectangleF(r.X + 1, r.Y + 1, r.Width, r.Height), sf);
                 using (SolidBrush b = new SolidBrush(c)) g.DrawString(s, f, b, r, sf);
+            }
+        }
+
+        // Số ngày âm lớn: đo và vẽ cùng một kiểu (sát chữ, không cắt), vẽ ở một điểm chứ không trong khung.
+        // Trước đây đo sát chữ nhưng vẽ trong khung có lề và cắt bớt chữ thừa nên ngày hai chữ số chỉ còn chữ đầu (23 thành 2).
+        static StringFormat KieuSo()
+        {
+            StringFormat sf = (StringFormat)StringFormat.GenericTypographic.Clone();
+            sf.FormatFlags |= StringFormatFlags.NoWrap | StringFormatFlags.NoClip;
+            sf.Trimming = StringTrimming.None;
+            return sf;
+        }
+
+        internal static float DoRongSo(string so, Font f)
+        {
+            using (Bitmap t = new Bitmap(1, 1)) using (Graphics g = Graphics.FromImage(t)) using (StringFormat sf = KieuSo())
+            {
+                g.TextRenderingHint = TextRenderingHint.AntiAlias;   // cùng kiểu với lúc vẽ
+                return g.MeasureString(so, f, PointF.Empty, sf).Width;
+            }
+        }
+
+        internal static void VeSo(Graphics g, string so, Font f, Color c, PointF p, bool bong)
+        {
+            using (StringFormat sf = KieuSo())
+            {
+                if (bong)
+                    using (SolidBrush b = new SolidBrush(Color.FromArgb(170, 0, 0, 0)))
+                    {
+                        float d = Math.Max(1f, Math.Min(2.5f, f.Size / 20f));
+                        g.DrawString(so, f, b, new PointF(p.X + d, p.Y + d), sf);
+                    }
+                using (SolidBrush b = new SolidBrush(c)) g.DrawString(so, f, b, p, sf);
             }
         }
 
