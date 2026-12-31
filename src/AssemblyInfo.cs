@@ -3,5 +3,5 @@
 [assembly: AssemblyTitle("Lịch âm Việt Nam")]
 [assembly: AssemblyDescription("Lịch âm Việt Nam cho đồng hồ taskbar Windows 10/11")]
 [assembly: AssemblyProduct("Lịch âm Việt Nam")]
-[assembly: AssemblyVersion("2.1.0.0")]
-[assembly: AssemblyFileVersion("2.1.0.0")]
+[assembly: AssemblyVersion("2.2.0.0")]
+[assembly: AssemblyFileVersion("2.2.0.0")]

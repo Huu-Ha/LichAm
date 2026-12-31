@@ -185,7 +185,7 @@ static class ChupGiaoDien
     {
         string sai = "";
         foreach (float u in new[] { 0.6f, 0.8f, 1f, 1.25f, 1.5f, 1.75f, 2f, 2.5f, 3f, 4.5f })
-            using (Font f = new Font("Segoe UI Semibold", 44 * u, GraphicsUnit.Pixel))
+            using (Font f = new Font("Segoe UI Light", 48 * u, GraphicsUnit.Pixel))
                 for (int ngay = 1; ngay <= 30; ngay++)
                 {
                     string so = ngay.ToString();
@@ -316,6 +316,11 @@ static class ChupGiaoDien
                 Console.WriteLine("RAM " + (bat == 1 ? "bật widget" : "tắt widget") + ": working set " + (p.WorkingSet64 >> 20) + " MB, riêng (private) " + (p.PrivateMemorySize64 >> 20) + " MB, đỉnh " + (p.PeakWorkingSet64 >> 20) + " MB");
                 if (bat == 1)
                 {
+                    TimeSpan t0 = p.TotalProcessorTime;
+                    Cho(10000); p.Refresh();
+                    double ms = (p.TotalProcessorTime - t0).TotalMilliseconds;
+                    Console.WriteLine("CPU bật widget, đồng hồ chạy giây: " + Math.Round(ms) + " ms trong 10 giây (" + Math.Round(ms / 100, 2) + "% một nhân)");
+                    Ok(ms < 1000, "Widget chạy giây vẫn nhẹ: dưới 10% một nhân");
                     bool co = false;
                     EnumWindows(delegate(IntPtr h, IntPtr l)
                     {

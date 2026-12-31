@@ -37,6 +37,10 @@ namespace LichAm
         readonly Timer nhip = new Timer();
         readonly ContextMenuStrip menu = new ContextMenuStrip();
         IntPtr hookFg;
+        // Đồng hồ chạy giây: phần còn lại của widget vẽ sẵn mỗi phút một lần (nenCache), mỗi giây chỉ vẽ thêm chữ giờ.
+        Bitmap nenCache;
+        DateTime nenLuc, lanXemThoiTiet;
+        RectangleF oGio; Color mauGio; bool gioBong, boGio; float gioU;
         WinEventProc hookProc;   // giữ tham chiếu để bộ dọn rác không thu hồi
 
         public WidgetForm()
@@ -55,7 +59,7 @@ namespace LichAm
 
             menu.Font = new Font("Segoe UI", 9.5f);
             menu.Opening += delegate { DungMenu(); };
-            nhip.Tick += delegate { VeLai(); DatNhip(); };
+            nhip.Tick += delegate { NhipDongHo(); DatNhip(); };
             Weather.Changed += delegate { VeSau(); };
             EventStore.Changed += delegate { VeSau(); };
         }
@@ -113,15 +117,28 @@ namespace LichAm
             try { if (IsHandleCreated) BeginInvoke((Action)VeLai); } catch { }
         }
 
-        // Có đồng hồ thì vẽ lại đúng lúc sang phút mới, không thì mỗi phút một lần (đủ cho lúc qua ngày).
+        // Có đồng hồ thì nhịp đúng lúc sang giây mới, không thì mỗi phút một lần (đủ cho lúc qua ngày).
         void DatNhip()
         {
             nhip.Stop();
             if (!Visible) return;
             DateTime n = DateTime.Now;
-            nhip.Interval = (hien & HienDongHo) != 0 ? Math.Max(200, 60000 - (n.Second * 1000 + n.Millisecond) + 50) : 60000;
+            nhip.Interval = (hien & HienDongHo) != 0 ? Math.Max(100, 1000 - n.Millisecond + 20) : 60000;
             nhip.Start();
-            if ((hien & HienThoiTiet) != 0) Weather.Refresh();   // tự bỏ qua nếu số liệu còn mới
+            if ((hien & HienThoiTiet) != 0 && (n - lanXemThoiTiet).TotalSeconds >= 50)
+            {
+                lanXemThoiTiet = n;
+                Weather.Refresh();   // tự bỏ qua nếu số liệu còn mới
+            }
+        }
+
+        // Cùng phút thì chỉ vẽ lại chữ giờ lên ảnh nền có sẵn (nhẹ), sang phút mới thì vẽ lại cả widget.
+        void NhipDongHo()
+        {
+            if (!Visible) return;
+            DateTime n = DateTime.Now;
+            if (nenCache != null && n.Date == nenLuc.Date && n.Hour == nenLuc.Hour && n.Minute == nenLuc.Minute) VeGiay(n);
+            else Ve();
         }
 
         // ---------- Vị trí ----------
@@ -285,7 +302,7 @@ namespace LichAm
         protected override void Dispose(bool disposing)
         {
             if (hookFg != IntPtr.Zero) { UnhookWinEvent(hookFg); hookFg = IntPtr.Zero; }
-            if (disposing) { nhip.Dispose(); menu.Dispose(); }
+            if (disposing) { nhip.Dispose(); menu.Dispose(); if (nenCache != null) nenCache.Dispose(); }
             base.Dispose(disposing);
         }
 
@@ -361,14 +378,35 @@ namespace LichAm
         void Ve()
         {
             if (!IsHandleCreated) return;
-            using (Bitmap b = TaoAnh(DateTime.Now))
+            DateTime now = DateTime.Now;
+            bool dongHo = (hien & HienDongHo) != 0;
+            Bitmap b = TaoAnh(now, dongHo);   // có đồng hồ: ảnh chưa có chữ giờ, giữ lại làm nền cho từng giây
+            if (nenCache != null) { nenCache.Dispose(); nenCache = null; }
+            // Đổi khổ, đổi cỡ làm widget tràn ra ngoài màn hình thì đẩy vào trong.
+            Rectangle wa = Screen.FromPoint(new Point(viTri.X + 20, viTri.Y + 20)).WorkingArea;
+            int x = Math.Max(wa.Left, Math.Min(viTri.X, wa.Right - b.Width)), y = Math.Max(wa.Top, Math.Min(viTri.Y, wa.Bottom - b.Height));
+            if (x != viTri.X || y != viTri.Y) { viTri = new Point(x, y); if (Visible) LuuViTri(); }
+            if (dongHo) { nenCache = b; nenLuc = now; VeGiay(now); }
+            else using (b) DatAnh(b);
+        }
+
+        void VeGiay(DateTime now)
+        {
+            using (Bitmap f = new Bitmap(nenCache))
             {
-                // Đổi khổ, đổi cỡ làm widget tràn ra ngoài màn hình thì đẩy vào trong.
-                Rectangle wa = Screen.FromPoint(new Point(viTri.X + 20, viTri.Y + 20)).WorkingArea;
-                int x = Math.Max(wa.Left, Math.Min(viTri.X, wa.Right - b.Width)), y = Math.Max(wa.Top, Math.Min(viTri.Y, wa.Bottom - b.Height));
-                if (x != viTri.X || y != viTri.Y) { viTri = new Point(x, y); if (Visible) LuuViTri(); }
-                DatAnh(b);
+                using (Graphics g = Graphics.FromImage(f))
+                {
+                    g.SmoothingMode = SmoothingMode.AntiAlias;
+                    g.TextRenderingHint = TextRenderingHint.AntiAlias;
+                    VeGio(g, now.ToString("HH:mm:ss"), oGio, mauGio, gioU, gioBong);
+                }
+                DatAnh(f);
             }
+        }
+
+        static void VeGio(Graphics g, string gio, RectangleF r, Color mau, float u, bool bong)
+        {
+            using (Font f = F("Light", 26 * u)) ChuGiua(g, gio, f, mau, r, bong);
         }
 
         class Dong
@@ -401,21 +439,25 @@ namespace LichAm
         {
             public float u; public bool trong; public Theme th;
             public Color chu, phu, le;
-            public Font fGio, fTieuDe, fSo, fThang, fChu, fNho, fDo, fRatNho;
+            public Font fTieuDe, fSo, fThang, fChu, fNho, fDo, fRatNho;
             public readonly List<Action<Graphics>> ve = new List<Action<Graphics>>();
             public void Them(Action<Graphics> a) { ve.Add(a); }
         }
 
         static void ve_vach(Nen c, float x1, float x2, float y)
         {
-            Color m = Color.FromArgb(c.trong ? 110 : 255, c.trong ? Color.White : c.th.Border);
+            Color m = Color.FromArgb(c.trong ? 60 : 110, c.trong ? Color.White : c.th.Border);   // vạch mờ cho thoáng
             float u = c.u;
             c.Them(delegate(Graphics g) { using (Pen p = new Pen(m, Math.Max(1f, u))) g.DrawLine(p, x1, y, x2, y); });
         }
 
         /// Vẽ toàn bộ widget cho thời điểm now (dùng riêng được để chụp thử).
-        internal Bitmap TaoAnh(DateTime now)
+        internal Bitmap TaoAnh(DateTime now) { return TaoAnh(now, false); }
+
+        // boGioChu: để trống chỗ đồng hồ (chữ giờ vẽ riêng mỗi giây).
+        Bitmap TaoAnh(DateTime now, bool boGioChu)
         {
+            boGio = boGioChu;
             Nen c = new Nen();
             float u = c.u = U;
             Theme th = c.th = Theme.Current();
@@ -423,10 +465,10 @@ namespace LichAm
             c.chu = trong ? Color.White : th.Text;
             c.phu = trong ? Color.FromArgb(225, 225, 225) : th.SubText;
             c.le = trong ? Color.FromArgb(255, 170, 120) : th.Holiday;
-            c.fGio = F("Semibold", 38 * u); c.fTieuDe = F("Semibold", 15 * u); c.fSo = F("Semibold", 44 * u); c.fThang = F("Semibold", 16 * u);
-            c.fChu = F("", 13 * u); c.fNho = F("", 12 * u); c.fDo = F("Semibold", 20 * u); c.fRatNho = F("", 10.5f * u);
+            c.fTieuDe = F("Semibold", 14 * u); c.fSo = F("Light", 48 * u); c.fThang = F("", 15.5f * u);   // nét mảnh, nhẹ
+            c.fChu = F("", 13 * u); c.fNho = F("", 12 * u); c.fDo = F("Light", 24 * u); c.fRatNho = F("", 10.5f * u);
 
-            float pad = 16 * u, wTrai = 300 * u, w = kho == 0 ? wTrai : 600 * u;
+            float pad = 18 * u, wTrai = 300 * u, w = kho == 0 ? wTrai : 600 * u;
             WeatherData wx = Weather.Data;
             bool coThoiTiet = (hien & HienThoiTiet) != 0 && Weather.HasPlace && wx != null && (now - wx.Fetched).TotalHours < 6;
             bool bieuDo = kho == 2 && coThoiTiet;
@@ -435,7 +477,7 @@ namespace LichAm
             if (kho > 0)
             {
                 float xp = wTrai + 4 * u;
-                c.Them(delegate(Graphics g) { using (Pen p = new Pen(Color.FromArgb(c.trong ? 90 : 160, c.trong ? Color.White : c.th.Border), Math.Max(1f, u))) g.DrawLine(p, wTrai - 6 * u, pad, wTrai - 6 * u, yTrai - 10 * u); });
+                c.Them(delegate(Graphics g) { using (Pen p = new Pen(Color.FromArgb(c.trong ? 50 : 90, c.trong ? Color.White : c.th.Border), Math.Max(1f, u))) g.DrawLine(p, wTrai - 6 * u, pad, wTrai - 6 * u, yTrai - 10 * u); });
                 y = Math.Max(y, CotPhai(c, now.Date, xp, w - pad - xp, pad, kho == 2 ? 9 : 6));
             }
             if (bieuDo) y = PhanThoiTiet(c, now, wx, pad, w - 2 * pad, y);
@@ -448,7 +490,7 @@ namespace LichAm
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 g.TextRenderingHint = TextRenderingHint.AntiAlias;   // ClearType không vẽ đúng trên nền trong suốt
                 g.Clear(Color.Transparent);
-                using (GraphicsPath p = Theme.RoundRect(new RectangleF(0.5f, 0.5f, W - 1.5f, H - 1.5f), 12 * u))
+                using (GraphicsPath p = Theme.RoundRect(new RectangleF(0.5f, 0.5f, W - 1.5f, H - 1.5f), 18 * u))
                 {
                     using (SolidBrush b = new SolidBrush(trong ? Color.FromArgb(1, 0, 0, 0) : Color.FromArgb(DoDam[nen], th.Back))) g.FillPath(b, p);
                     if (!trong) using (Pen pen = new Pen(Color.FromArgb(Math.Min(255, DoDam[nen] + 20), th.Border), 1f)) g.DrawPath(pen, p);
@@ -461,7 +503,7 @@ namespace LichAm
                             for (int j = 0; j <= i; j++)
                                 g.FillEllipse(b, W - (7 + 4.5f * j) * u, H - (7 + 4.5f * (i - j)) * u, 2.2f * u, 2.2f * u);
             }
-            foreach (Font f in new[] { c.fGio, c.fTieuDe, c.fSo, c.fThang, c.fChu, c.fNho, c.fDo, c.fRatNho }) f.Dispose();
+            foreach (Font f in new[] { c.fTieuDe, c.fSo, c.fThang, c.fChu, c.fNho, c.fDo, c.fRatNho }) f.Dispose();
             return bmp;
         }
 
@@ -477,15 +519,17 @@ namespace LichAm
 
             if ((hien & HienDongHo) != 0)
             {
-                string gio = now.ToString("HH:mm");
-                float yg = y;
-                c.Them(delegate(Graphics g) { Chu(g, gio, c.fGio, chu, new RectangleF(x - 3 * u, yg, iw, 52 * u), trong); });
-                y += 50 * u;
+                // Đồng hồ ở giữa, chạy giây, nhỏ, màu nhạt, có vạch ngăn bên dưới để không lẫn với số ngày dương
+                RectangleF r = new RectangleF(x, y, iw, 34 * u);
+                oGio = r; mauGio = phu; gioBong = trong; gioU = u;
+                if (!boGio) { string gio = now.ToString("HH:mm:ss"); c.Them(delegate(Graphics g) { VeGio(g, gio, r, phu, u, trong); }); }
+                y += 34 * u;
+                ve_vach(c, x, x + iw, y); y += 10 * u;
             }
             // Dương trên, âm dưới: hai số ngày cùng cỡ, chữ bên phải cùng một cột cho cân đối.
             string soDuong = hom.Day.ToString(), so = l.Day.ToString();
             float soW = Math.Max(Math.Max(DoRongSo(soDuong, c.fSo), DoRongSo(so, c.fSo)), 27 * u);
-            float xr = x + soW + 12 * u, wr = x + iw - xr, lech = 6 * u;   // lech: số canh giữa theo hai dòng chữ đầu bên phải
+            float xr = x + soW + 12 * u, wr = x + iw - xr, lech = 9 * u;   // lech: số canh giữa theo hai dòng chữ đầu bên phải
             bool nghi = hom.DayOfWeek == DayOfWeek.Sunday || Holidays.IsDayOff(hom, l);
             Color mauDuong = nghi ? (trong ? Color.FromArgb(255, 150, 140) : th.Sunday) : chu;
             string thu = ThuDai[(int)hom.DayOfWeek], thangDuong = "Tháng " + hom.Month + " năm " + hom.Year;
@@ -496,7 +540,8 @@ namespace LichAm
                 Chu(g, thu, c.fThang, mauDuong, new RectangleF(xr, yd + 4 * u, wr, 24 * u), trong);
                 Chu(g, thangDuong, c.fChu, phu, new RectangleF(xr, yd + 28 * u, wr, 20 * u), trong);
             });
-            y += 54 * u;
+            y += 52 * u;
+            ve_vach(c, x, x + iw, y); y += 10 * u;   // vạch mảnh ngăn dương, âm
 
             float ys = y;
             string thang = "Tháng " + l.Month + (l.Leap ? " nhuận" : "") + " âm lịch";
