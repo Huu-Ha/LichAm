@@ -225,9 +225,11 @@ namespace LichAm
         void KhiDoiCuaSoChinh(IntPtr hook, uint ev, IntPtr hwnd, int obj, int child, uint thread, uint time)
         {
             if (trenCung || !Visible) return;
+            if (Control.FromHandle(hwnd) is ToolStripDropDown) return;   // menu chuột phải của widget: giữ nguyên lớp
             StringBuilder s = new StringBuilder(32);
             GetClassName(hwnd, s, 32);
             string lop = s.ToString();
+            if (lop == "#32768") return;   // menu chuột phải của màn hình nền: giữ nguyên lớp, không nhảy lên xuống
             bool manHinhNen = lop == "WorkerW" || lop == "Progman";
             if (manHinhNen == noi) return;
             noi = manHinhNen;
