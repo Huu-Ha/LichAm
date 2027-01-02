@@ -64,6 +64,9 @@ Windows 11 thường giấu icon mới vào nhóm ẩn, là mũi tên ^ cạnh �
 **Dùng chương trình thay thanh tác vụ (Dock của rustyfiles, Smooth...) thì bấm đồng hồ không ra lịch âm?**
 Các chương trình này ẩn thanh tác vụ của Windows và vẽ đồng hồ riêng, Lịch âm không bắt được cú bấm vào đồng hồ đó. Icon số ngày âm vẫn nằm trong khay của chương trình đó (với Smooth thì ghim icon ra thanh ở Cài đặt › Bar › Tray icons): bấm vào icon là mở lịch, lịch hiện ngay trên thanh. Phím Win+Alt+L vẫn dùng được. Từ bản 1.7.5 chương trình báo một lần khi thấy thanh tác vụ Windows bị thay.
 
+**Dùng mod MacOS Style Dock của Windhawk?**
+Mod này giữ thanh tác vụ thật và cho khay đồng hồ trượt ra ở góc phải dưới. Từ bản 2.5, đưa chuột vào góc cho khay trượt ra rồi bấm đồng hồ là mở lịch âm. Nếu bấm ngay lúc khay vừa trượt ra, khay lịch của Windows có thể chớp lên rồi tự đóng khi lịch âm mở.
+
 **Đổi máy có mất danh sách ngày giỗ không?**
 Không mất nếu bạn chép file `%APPDATA%\VN_LichAm\su_kien.txt` sang máy mới.
 
