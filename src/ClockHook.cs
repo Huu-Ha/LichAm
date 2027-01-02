@@ -8,10 +8,6 @@
 // cửa sổ khác (ví dụ nút cài đặt YouTube), cú bấm phải để nguyên cho cửa sổ đó.
 // Chương trình thay thanh tác vụ (Dock của rustyfiles, Smooth...) ẩn thanh của Windows và vẽ đồng hồ riêng, không dò được.
 // Khi đó icon số ngày âm (các chương trình này vẫn hiện icon khay) và phím tắt là chỗ mở lịch; TaskbarHidden báo việc này.
-// Mod làm taskbar thành dock (MacOS Style Dock của Windhawk) vẫn giữ taskbar thật nhưng cắt vùng cửa sổ (SetWindowRgn)
-// và cho khay đồng hồ trượt ra vào ở góc phải dưới. Khay trượt không làm đổi khung taskbar, nên vùng cắt cũng được
-// theo dõi: thấy taskbar bị cắt vùng thì xem nhanh hơn, vùng đổi thì đợi khay trượt xong rồi dò lại đồng hồ.
-// Bấm trúng đồng hồ mà vị trí dò chưa kịp cập nhật thì dò lại ngay, thấy đúng là đồng hồ thì vẫn mở lịch.
 // Vùng đồng hồ chỉ lấy đúng phần chữ giờ và ngày, và trừ ra mọi nút khác nằm chồng lên nó (loa, mạng, pin,
 // chuông thông báo, nút thu nhỏ hết cửa sổ), để bấm các biểu tượng cạnh đồng hồ không mở nhầm lịch.
 using System;
@@ -44,7 +40,6 @@ namespace LichAm
         [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, IntPtr pid);
         [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
         [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int index);
-        [DllImport("user32.dll")] static extern int GetWindowRgnBox(IntPtr h, out RECT r);
         [StructLayout(LayoutKind.Sequential)] struct RECT { public int L, T, R, B; }
         [StructLayout(LayoutKind.Sequential)] struct POINT { public int X, Y; }
 
@@ -58,14 +53,7 @@ namespace LichAm
         // Excl là các nút khác nằm chồng lên vùng đồng hồ, bấm vào đó thì để nguyên cho Windows.
         class Clock { public Rectangle Rect; public IntPtr Tray; public Rectangle[] Excl = new Rectangle[0]; }
         volatile Clock[] clocks = new Clock[0];
-        // Cửa sổ taskbar lúc xem gần nhất: khung và vùng cắt (Rgn rỗng nếu cửa sổ không bị cắt vùng).
-        class TrayWin { public IntPtr Hwnd; public Rectangle Rect; public string Rgn = ""; }
-        volatile TrayWin[] trays = new TrayWin[0];
-        // Taskbar bị cắt vùng trong 30 giây gần đây (mod dock đang chạy). Lúc dock phóng to icon, mod tạm bỏ vùng cắt.
-        volatile bool clipMode;
-        // Cú bấm trên taskbar bị cắt vùng mà không trúng vị trí đồng hồ đã dò: dò lại ngay rồi xem lại.
-        class Miss { public Point P; public DateTime At; }
-        volatile Miss miss;
+        volatile Rectangle[] trayRects = new Rectangle[0];
         volatile bool running = true;
         bool swallowUp;
         Thread scanner;
@@ -250,19 +238,12 @@ namespace LichAm
                                 return (IntPtr)1;   // nuốt cú bấm để Windows không mở khay lịch gốc
                             }
                             // Bấm vào taskbar mà không trúng đồng hồ: có thể đồng hồ vừa dời chỗ, dò lại ngay.
-                            Rectangle pb = PopupBounds != null ? PopupBounds() : Rectangle.Empty;
                             if (Enabled && msg == WM_LBUTTONDOWN)
                             {
-                                TrayWin[] t = trays;
-                                for (int i = 0; i < t.Length; i++)
-                                {
-                                    if (!t[i].Rect.Contains(p)) continue;
-                                    // Lịch đang mở thì cú bấm này để đóng lịch, không mở lại sau khi dò.
-                                    if (clipMode && pb.IsEmpty && TrayShownAt(t[i].Hwnd, p)) miss = new Miss { P = p, At = DateTime.Now };
-                                    rescan.Set();
-                                    break;
-                                }
+                                Rectangle[] t = trayRects;
+                                for (int i = 0; i < t.Length; i++) if (t[i].Contains(p)) { rescan.Set(); break; }
                             }
+                            Rectangle pb = PopupBounds != null ? PopupBounds() : Rectangle.Empty;
                             if (!pb.IsEmpty && !pb.Contains(p) && OutsideClick != null) OutsideClick();
                         }
                     }
@@ -272,89 +253,41 @@ namespace LichAm
             return CallNextHookEx(hook, nCode, wParam, lParam);
         }
 
-        const int SlideWaitMs = 350;   // khay của mod dock trượt vào mất 280 ms, trượt ra 320 ms
-
         void ScanLoop()
         {
             string lastSig = null;
-            DateTime lastFull = DateTime.MinValue, scanAt = DateTime.MaxValue, clipSeen = DateTime.MinValue;
+            DateTime lastFull = DateTime.MinValue;
             bool forced = true;
             while (running)
             {
-                int wait = 2000;
                 try
                 {
                     bool hidden = TrayHidden();
                     if (hidden != TaskbarHidden) Log.W("Taskbar Windows: " + (hidden ? "bi an" : "dang hien"));
                     TaskbarHidden = hidden;
-                    TrayWin[] tr = ReadTrays();
-                    DateTime now = DateTime.Now;
-                    string sig = "";
-                    foreach (TrayWin t in tr)
+                    Rectangle[] tr = TrayRects();
+                    string sig = string.Join(";", Array.ConvertAll(tr, delegate(Rectangle r) { return r.ToString(); }));
+                    double age = (DateTime.Now - lastFull).TotalSeconds;
+                    if (forced || sig != lastSig || age >= 15 || (clocks.Length == 0 && age >= 5))
                     {
-                        sig += t.Rect + t.Rgn + ";";
-                        if (t.Rgn.Length > 0) clipSeen = now;
-                    }
-                    bool clip = (now - clipSeen).TotalSeconds < 30;
-                    if (clip != clipMode) Log.W("Taskbar bi cat vung (mod dock): " + (clip ? "co" : "khong"));
-                    clipMode = clip;
-                    bool changed = lastSig != null && sig != lastSig;
-                    // Taskbar bị cắt vùng: vùng đổi là khay trượt ra vào hoặc dock ẩn hiện, đợi trượt xong rồi mới dò.
-                    if (changed && clip)
-                    {
-                        DateTime at = now.AddMilliseconds(SlideWaitMs), soonest = lastFull.AddSeconds(1);
-                        scanAt = at > soonest ? at : soonest;
-                        changed = false;
-                    }
-                    double age = (now - lastFull).TotalSeconds;
-                    if (forced || changed || now >= scanAt || age >= 15 || (clocks.Length == 0 && age >= 5))
-                    {
-                        trays = tr;
                         clocks = FindClocks();
                         lastFull = DateTime.Now;
-                        scanAt = DateTime.MaxValue;
-                        CheckMiss();
                     }
-                    trays = tr;
+                    trayRects = tr;
                     lastSig = sig;
-                    if (clip) wait = 150;
-                    if (scanAt != DateTime.MaxValue)
-                        wait = Math.Max(10, Math.Min(wait, (int)(scanAt - DateTime.Now).TotalMilliseconds));
                 }
                 catch { }
-                forced = rescan.WaitOne(wait);
+                forced = rescan.WaitOne(2000);
             }
         }
 
-        // Cú bấm vừa trượt khỏi vị trí đồng hồ cũ mà dò lại thấy đúng là đồng hồ: mở lịch.
-        // Cú bấm đã lọt sang Windows nên khay lịch của Windows có thể mở theo; lịch âm mở lên sẽ làm nó tự đóng.
-        void CheckMiss()
+        static Rectangle[] TrayRects()
         {
-            // Chưa thấy thì giữ lại, lần dò sau khi khay trượt xong xem tiếp.
-            Miss m = miss;
-            if (m == null) return;
-            if ((DateTime.Now - m.At).TotalMilliseconds > 1500 || !Enabled) { miss = null; return; }
-            Rectangle c = ClockAt(m.P);
-            if (c.IsEmpty) return;
-            miss = null;
-            Log.W("Hook: bam dong ho (do lai moi thay)");
-            if (ClockClicked != null) ClockClicked(c);
-        }
-
-        static TrayWin[] ReadTrays()
-        {
-            List<TrayWin> r = new List<TrayWin>();
+            List<Rectangle> r = new List<Rectangle>();
             foreach (IntPtr t in TrayWindows())
             {
-                RECT rc, rg;
-                if (!GetWindowRect(t, out rc)) continue;
-                int kind = GetWindowRgnBox(t, out rg);   // 0: không có vùng cắt
-                r.Add(new TrayWin
-                {
-                    Hwnd = t,
-                    Rect = Rectangle.FromLTRB(rc.L, rc.T, rc.R, rc.B),
-                    Rgn = kind == 0 ? "" : kind + ":" + rg.L + "," + rg.T + "," + rg.R + "," + rg.B
-                });
+                RECT rc;
+                if (GetWindowRect(t, out rc)) r.Add(Rectangle.FromLTRB(rc.L, rc.T, rc.R, rc.B));
             }
             return r.ToArray();
         }
